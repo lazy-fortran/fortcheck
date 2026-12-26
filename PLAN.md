@@ -1,0 +1,35 @@
+# Plan of fortcheck
+
+## Design
+
+- **Input** is the tree, names and types of FortFront. fortcheck never reads source text. Contracts are part of the grammar and stand in the tree.
+- **Every place with a risk gets one of three answers:** proven, not proven, marked `unsafe` with a reason. Nothing is passed over in silence, also not a procedure that
+  the analysis cannot follow.
+- **One procedure at a time.** Its contract and effects form a summary in the module interface. A change is checked again in this procedure and in callers whose
+  summaries changed.
+- **Output:** messages in the common form, and a file of proven places. ffc leaves out the run-time checks there. The file carries the hash of the source and of all
+  module interfaces used.
+- **The solver z3 is optional.** Without it fewer places are proven, and no answer becomes wrong.
+- Written in Core, one procedure per rule, each with one valid and one invalid program.
+
+## Steps
+
+1. [ ] Values before use, allocation, indices, on the new tree. Done when the test programs of the old analysis give the old findings, or a difference is
+       explained as an error of the old one.
+2. [ ] Aliasing of arguments and module variables, ignored status, unreachable code, summaries across modules.
+3. [ ] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use`. fo changes to fortcheck.
+4. [ ] Report of every place that is not proven. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
+5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow.
+6. [ ] Data races in OpenMP and `do concurrent`, lifetime of pointers.
+7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. All cases of a `select case` over named constants
+       handled.
+8. [ ] Contracts on types, contents of arrays and earlier values. Ranges and units of numbers. Each only when a program of ours needs it.
+
+## Measures
+
+- At least 200 small programs with one planted error each: strict mode reports every one, or the run-time check stops it.
+- Random programs that pass strict mode are never stopped by the checks of gfortran.
+- Rules that run without being asked have practically no false alarms, measured on our own repositories.
+- Time: a changed file is checked faster than gfortran compiles it.
+
+No comparison with Rust is published before the first two hold.
