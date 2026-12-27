@@ -1,5 +1,5 @@
 program main
-    !! `fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] FILE...`, for tests and trials. `fo` uses the library.
+    !! `fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--tests] FILE...`, for tests and trials. `fo` uses the library.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use fortcheck, only: check_files, check_options_t, message_t, message_text
     use fortcheck_worker, only: run_worker
@@ -55,6 +55,8 @@ contains
                 call options%input%folders%push(value_of(k))
             case ('-D')
                 call options%input%macros%push(value_of(k))
+            case ('--tests')
+                options%are_tests = .true.
             case ('--limit')
                 read (arguments%items(k + 1)%s, *) options%limit
                 k = k + 1
@@ -64,7 +66,7 @@ contains
             k = k + 1
         end do
         if (files%n > 0) return
-        write (error_unit, '(a)') 'fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] FILE...'
+        write (error_unit, '(a)') 'fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--tests] FILE...'
         stop 2
     end subroutine read_arguments
 

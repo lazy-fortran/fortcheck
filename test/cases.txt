@@ -793,3 +793,209 @@ end module m
 => m.f90:33:36: can be read although the condition in front of it is false: a
 => m.f90:34:21: can be read although the condition in front of it is false: v
 => m.f90:35:35: can be read although the condition in front of it is false: a
+--- tests that cannot fail
+... tests
++++ m.f90
+module meshes
+  implicit none
+contains
+  subroutine create(n)
+    integer, intent(in) :: n
+    if (n < 0) error stop 'too small'
+  end subroutine create
+end module meshes
+module solver
+  use meshes, only: create
+  implicit none
+end module solver
+module helpers
+  use, intrinsic :: iso_c_binding, only: c_int
+  implicit none
+  interface report
+    procedure report_all, report_one
+  end interface report
+  interface
+    subroutine leave(code) bind(c, name='fs_exit')
+      import :: c_int
+      integer(c_int), value :: code
+    end subroutine leave
+    subroutine wait_for(time) bind(c, name='usleep')
+      import :: c_int
+      integer(c_int), value :: time
+    end subroutine wait_for
+    module subroutine finish(n)
+      integer, intent(in) :: n
+    end subroutine finish
+  end interface
+  type suite
+    integer :: failures = 0
+  contains
+    procedure :: end => end_suite
+    procedure :: show
+  end type suite
+contains
+  subroutine report_all(n)
+    integer, intent(in) :: n
+    if (n > 0) error stop 1
+  end subroutine report_all
+  subroutine report_one(text)
+    character(len=*), intent(in) :: text
+    print *, text
+  end subroutine report_one
+  subroutine end_suite(self)
+    class(suite), intent(in) :: self
+    call report(self%failures)
+  end subroutine end_suite
+  subroutine show(self)
+    class(suite), intent(in) :: self
+    print *, self%failures
+  end subroutine show
+  subroutine run(test)
+    interface
+      subroutine test()
+      end subroutine test
+    end interface
+    call test()
+  end subroutine run
+  integer function checked(n)
+    integer, intent(in) :: n
+    if (n < 0) stop 2
+    checked = n
+  end function checked
+end module helpers
+submodule (helpers) helpers_text
+contains
+  module procedure finish
+    if (n > 0) stop 1
+  end procedure finish
+end submodule helpers_text
+program stop_number
+  implicit none
+  stop 3
+end program stop_number
+program stop_variable
+  implicit none
+  integer :: n
+  n = 0
+  stop n
+end program stop_variable
+program error_stop
+  implicit none
+  if (command_argument_count() > 0) error stop 'x'
+end program error_stop
+program exit_one
+  implicit none
+  call exit(1)
+end program exit_one
+program abort_it
+  implicit none
+  call abort()
+end program abort_it
+program generic
+  use helpers, only: report
+  implicit none
+  call report(1)
+end program generic
+program bound
+  use helpers, only: suite
+  implicit none
+  type(suite) :: s
+  call s%end()
+end program bound
+program c_exit
+  use helpers, only: leave
+  implicit none
+  call leave(1)
+end program c_exit
+program submodule_text
+  use helpers, only: finish
+  implicit none
+  call finish(1)
+end program submodule_text
+program passed
+  use helpers, only: run
+  implicit none
+  call run(inner)
+  contains
+  subroutine inner()
+  error stop
+  end subroutine inner
+end program passed
+program by_function
+  use helpers, only: checked
+  implicit none
+  print *, checked(1)
+end program by_function
+program not_there
+  implicit none
+  external :: somewhere
+  call somewhere()
+end program not_there
+program only_prints
+  implicit none
+  print *, 'stop 1'
+end program only_prints
+program bare_stop
+  implicit none
+  stop
+end program bare_stop
+program stop_zero
+  implicit none
+  stop 0
+end program stop_zero
+program stop_text
+  implicit none
+  stop 'failed'
+end program stop_text
+program exit_zero
+  implicit none
+  call exit(0)
+end program exit_zero
+program other_generic
+  use helpers, only: report
+  implicit none
+  call report('a')
+end program other_generic
+program other_binding
+  use helpers, only: suite
+  implicit none
+  type(suite) :: s
+  call s%show()
+end program other_binding
+program c_function
+  use helpers, only: wait_for
+  implicit none
+  call wait_for(1)
+end program c_function
+program hidden
+  implicit none
+  integer :: checked(3)
+  checked = 0
+  print *, checked(1)
+end program hidden
+program never_called
+  implicit none
+  print *, 1
+  contains
+  subroutine inner()
+  error stop
+  end subroutine inner
+end program never_called
+program only_library
+  use meshes, only: create
+  implicit none
+  integer, allocatable :: a(:)
+  allocate (a(3))
+  call create(size(a))
+end program only_library
+=> m.f90:136:9: ends without an error in all cases: only_prints
+=> m.f90:140:9: ends without an error in all cases: bare_stop
+=> m.f90:144:9: ends without an error in all cases: stop_zero
+=> m.f90:148:9: ends without an error in all cases: stop_text
+=> m.f90:152:9: ends without an error in all cases: exit_zero
+=> m.f90:156:9: ends without an error in all cases: other_generic
+=> m.f90:161:9: ends without an error in all cases: other_binding
+=> m.f90:167:9: ends without an error in all cases: c_function
+=> m.f90:172:9: ends without an error in all cases: hidden
+=> m.f90:178:9: ends without an error in all cases: never_called
+=> m.f90:186:9: ends without an error in all cases: only_library

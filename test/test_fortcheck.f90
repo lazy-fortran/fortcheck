@@ -12,7 +12,7 @@ program test_fortcheck
     character(len=:), allocatable :: folder, title, name, text
     character(len=300) :: line
     integer :: unit, end_of_file, cases, failures
-    logical :: can_have_more
+    logical :: can_have_more, are_tests
 
     call program_arguments(arguments)
     if (arguments%n > 1) then
@@ -34,6 +34,7 @@ program test_fortcheck
             files = string_list_t()
             expected = string_list_t()
             can_have_more = .false.
+            are_tests = .false.
         else if (starts_with(line, '+++ ')) then
             call finish_file()
             name = folder//'/'//trim(line(5:))
@@ -42,6 +43,8 @@ program test_fortcheck
             call expected%push(trim(line(4:)))
         else if (line == '... more') then
             can_have_more = .true.
+        else if (line == '... tests') then
+            are_tests = .true.
         else if (title /= '') then
             text = text//trim(line)//achar(10)
         end if
@@ -71,6 +74,8 @@ contains
         type(check_options_t) :: options
         call program_own(options%program, status)
         call options%arguments%push('--worker')
+        options%are_tests = are_tests
+        if (are_tests) options%input%language = 'gnu'    ! knows exit and abort
         call check_files(files, options, messages, missing, unread, is_complete, status)
         if (.not. status%ok()) error stop 'the check failed'
     end subroutine check

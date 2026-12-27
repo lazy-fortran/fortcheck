@@ -2,6 +2,7 @@ module fortcheck_worker
     !! One run of the front end. It ends the program at the first mistake, so it
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
+    use failure_paths, only: find_idle_programs
     use fortcheck_input, only: FILE_START, LEFT_OUT
     use fortran_tokens, only: add_gap, gap_declaration, gap_statement, spelling
     use fortstd_program, only: program_arguments
@@ -67,6 +68,7 @@ contains
         end do
         call find_unused_names(open_names)
         call find_short_circuits()
+        call find_idle_programs(open_names)
         stop
     end subroutine run_worker
 
