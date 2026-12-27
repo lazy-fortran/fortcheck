@@ -138,13 +138,13 @@ contains
         call finish_file()
         do i = 1, 2
             name = folder//'/twin'//str(i)//'.f90'
-            text = 'module twin'//achar(10)//'end module twin'//achar(10)
+            text = 'module twin'//achar(10)//'integer :: a = .true.'//achar(10)//'end module twin'//achar(10)
             call finish_file()
         end do
         call check(messages, missing, is_complete)
-        if (unread%n == 2 .and. size(messages) == 1) then
+        if (unread%n == 1 .and. size(messages) == 3) then
             if (index(unread%items(1)%s, 'unread.F90: not_here.h') > 0 .and. messages(1)%line == 4 .and. &
-                index(unread%items(2)%s, 'twin2.f90: twin stands in ') > 0) return
+                index(messages(2)%file, 'twin1.f90') > 0 .and. index(messages(3)%file, 'twin2.f90') > 0) return
         end if
         failures = failures + 1
         print '(a)', 'files that are left out'

@@ -39,14 +39,16 @@ module fortcheck_input
 
 contains
 
-    subroutine join_files(files, options, input, missing, unread, status)
+    subroutine join_files(files, options, is_alone, input, missing, unread, twins, status)
         !! `missing`: the modules that are used and in none of the files, without those of the language.
-        !! `unread`: files that are left out, with the reason: the preprocessor rejects them, or a file in front
-        !! of them has a module with the same name. Those belong to different programs.
+        !! `unread`: files that the preprocessor rejects, with the reason.
+        !! `twins`: files that are left out because one in front of them has a module with the same name. They belong
+        !! to another program.
         type(string_list_t), intent(in) :: files
         type(input_options_t), intent(in) :: options
+        logical, intent(in) :: is_alone                 !! only the first file and what it needs
         character(len=:), allocatable, intent(out) :: input
-        type(string_list_t), intent(out) :: missing, unread
+        type(string_list_t), intent(out) :: missing, unread, twins
         type(status_t), intent(out) :: status
         type(source_t), allocatable :: source(:)
         character(len=:), allocatable :: error
@@ -62,31 +64,30 @@ contains
             if (.not. status%ok()) return
             if (len(error) > 0) call unread%push(files%items(i)%s//': '//error)
             call find_modules(source(i))
-            call leave_out_twin(source(:i), files, unread)
+            call leave_out_twin(source(:i), files, twins)
         end do
         language = '2023'
         if (allocated(options%language)) language = options%language
         call whole%add('!$fo language('//language//')'//newline)
-        do i = 1, files%n
+        do i = 1, merge(1, files%n, is_alone)
             call add_source(source, i, files, whole)
         end do
         input = whole%str()
         call find_missing(source, missing)
     end subroutine join_files
 
-    subroutine leave_out_twin(source, files, unread)
+    subroutine leave_out_twin(source, files, twins)
         !! Looks at the last source.
         type(source_t), intent(inout) :: source(:)
         type(string_list_t), intent(in) :: files
-        type(string_list_t), intent(inout) :: unread
+        type(string_list_t), intent(inout) :: twins
         integer :: i, k, last
 
         last = size(source)
         do i = 1, last - 1
             do k = 1, size(source(last)%gives)
                 if (all(source(i)%gives /= source(last)%gives(k))) cycle
-                call unread%push(files%items(last)%s//': '//spelled(source(last)%gives(k))//' stands in '// &
-                    files%items(i)%s//' too')
+                call twins%push(files%items(last)%s)
                 source(last) = source_t(text='', gives=[integer ::], needs=[integer ::])
                 return
             end do

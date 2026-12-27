@@ -685,11 +685,11 @@ end subroutine s
 => m.f90:9:7: needs a logical value
 --- a file that cannot be bridged is left out
 +++ a.f90
-subroutine twice()
-end subroutine twice
-+++ b.f90
 subroutine first()
 end subroutine first
++++ b.f90
+subroutine twice()
+end subroutine twice
 subroutine twice()
 end subroutine twice
 +++ c.f90

@@ -52,20 +52,50 @@ contains
         type(string_list_t), intent(out) :: missing, unread
         logical, intent(out) :: is_complete
         type(status_t), intent(out) :: status
+        type(message_t), allocatable :: more(:)
+        type(string_list_t) :: twins, order, absent, ignored, others
+        logical :: is_part_complete
+        integer :: i, k
+
+        call check_program(files, options, .false., messages, missing, unread, twins, is_complete, status)
+        do i = 1, twins%n                               ! each with its own version of a module
+            if (.not. status%ok()) return
+            order = string_list_t()
+            call order%push(twins%items(i)%s)
+            do k = 1, files%n
+                if (files%items(k)%s /= twins%items(i)%s) call order%push(files%items(k)%s)
+            end do
+            call check_program(order, options, .true., more, absent, ignored, others, is_part_complete, status)
+            is_complete = is_complete .and. is_part_complete
+            do k = 1, size(more)
+                if (more(k)%file == twins%items(i)%s) messages = [messages, more(k)]
+            end do
+        end do
+        call sort_messages(files, messages)
+    end subroutine check_files
+
+    subroutine check_program(files, options, is_alone, messages, missing, unread, twins, is_complete, status)
+        !! See `join_files`.
+        type(string_list_t), intent(in) :: files
+        type(check_options_t), intent(in) :: options
+        logical, intent(in) :: is_alone
+        type(message_t), allocatable, intent(out) :: messages(:)
+        type(string_list_t), intent(out) :: missing, unread, twins
+        logical, intent(out) :: is_complete
+        type(status_t), intent(out) :: status
         character(len=:), allocatable :: input, folder
         type(status_t) :: removed
 
         allocate (messages(0))
         is_complete = .false.
-        call join_files(files, options%input, input, missing, unread, status)
+        call join_files(files, options%input, is_alone, input, missing, unread, twins, status)
         if (.not. status%ok()) return
         call folder_create_temporary('fortcheck-', folder, status)
         if (.not. status%ok()) return
         call file_write_all(folder//'/input', input, status)
         if (status%ok()) call find_mistakes(folder//'/input', input, options, messages, unread, is_complete, status)
         call folder_remove_tree(folder, removed)
-        call sort_messages(files, messages)
-    end subroutine check_files
+    end subroutine check_program
 
     subroutine find_mistakes(name, input, options, messages, unread, is_complete, status)
         !! `input` is the content of the file `name`.
