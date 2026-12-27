@@ -134,7 +134,7 @@ contains
             call options%arguments%push('--worker')
             options%input%open_file = files%items(1)%s
             options%input%open_text = '      SUBROUTINE S(X)'//newline//'#define KIND_OF_X INTEGER'//newline// &
-                '      KIND_OF_X, INTENT(IN) :: X'//newline//'      X = 1'//newline//'      END'//newline
+                '      KIND_OF_X, INTENT(IN) :: X'//newline//'      X = 1'//newline//'      END'
             call check_files(files, options, messages, missing, is_complete, status)
             if (status%ok() .and. size(messages) == 1) then
                 if (messages(1)%line == 4 .and. messages(1)%column == 7 .and. messages(1)%file == files%items(1)%s .and. &

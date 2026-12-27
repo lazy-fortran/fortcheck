@@ -3,8 +3,9 @@
 Finds errors in Fortran programs before they run: memory, indices, aliasing, data races, ignored errors, broken contracts. It is a library in Fortran on
 [FortFront](https://github.com/lazy-fortran/fortfront), works with every compiler, and is used through [fo](https://github.com/lazy-fortran/fo) as `fo lint` and `fo check`.
 
-**State:** the rules of the language are checked, for files that belong together and with all mistakes in one run. The analysis of memory, contracts and data races is planned.
-`fo lint` runs its first version today, from the old FortFront
+**State:** the rules of the language are checked, for files that belong together and with all mistakes in one run. In a program without such mistakes, variables without a
+value and memory, pointers and optional arguments that are not there are found, if the use is wrong on every way that leads to it. Indices, contracts and data races are planned.
+`fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 
 ```
@@ -15,6 +16,10 @@ p.f90:8:17: error: not declared: missing
 m.f90:11:15: error: no component of this type: z
   11 |     r = p%x*p%z
      |               ^
+$ fortcheck q.f90
+q.f90:12:9: error: not allocated here: work
+  12 |         work(1) = 0
+     |         ^
 ```
 
 The order of the files does not matter. `-I FOLDER` names folders of included files, `-D MACRO` macros for the preprocessor, `--language gnu` one of the

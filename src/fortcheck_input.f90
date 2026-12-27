@@ -135,7 +135,7 @@ contains
             if (.not. status%ok()) return
         end if
         if (is_fixed_form(name, text)) then
-            call to_buffer(text, free)
+            call to_buffer(with_end(text), free)
             call make_free_form(free)
             text = to_text(free)
         end if
