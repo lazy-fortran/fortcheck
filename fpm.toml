@@ -1,0 +1,21 @@
+name = "fortcheck"
+version = "0.1.0"
+license = "MIT"
+description = "Finds errors in Fortran programs before they run"
+
+[build]
+auto-executables = false
+auto-examples = false
+auto-tests = true
+
+[fortran]
+implicit-external = true
+
+[dependencies]
+fortfront = { git = "https://github.com/lazy-fortran/fortfront", rev = "f10901d29bf99d04cebe1636f9d83eda3a85b9a9" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "1483154066a4277e37ff7adb860be2e7f756b932" }
+
+[[executable]]
+name = "fortcheck"
+source-dir = "app"
+main = "main.f90"

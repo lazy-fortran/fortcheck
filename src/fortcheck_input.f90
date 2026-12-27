@@ -1,0 +1,325 @@
+module fortcheck_input
+    !! Makes one text of several files: modules in front of their users, included
+    !! files in their places. A line `# NUMBER "FILE"` says where the next line
+    !! comes from.
+    use buffers, only: buffer, open_buffer, put_text
+    use fixed_form, only: make_free_form
+    use fortran_tokens, only: k_end, k_name, k_symbol, k_text, read_tokens, spelling, statement, &
+        statements, symbol_code, token, tokens
+    use fortstd_program, only: job_t, program_result_t, program_run
+    use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
+    use fortstd_string, only: builder_t, ends_with, str, string_list_t, to_lower
+    use fortstd_system, only: file_exists, file_read_all
+    use names, only: enter_text, open_names
+    implicit none
+    private
+    public :: input_options_t, join_files
+
+    type :: input_options_t
+        character(len=:), allocatable :: language       !! such as 2018 or gnu. 2023 if not given
+        character(len=:), allocatable :: preprocessor   !! gfortran if not given
+        type(string_list_t) :: folders                  !! of included files
+        type(string_list_t) :: macros                   !! NAME or NAME=VALUE
+    end type input_options_t
+
+    type :: source_t
+        character(len=:), allocatable :: text
+        integer, allocatable :: gives(:), needs(:)      !! names of modules
+        logical :: is_done = .false.
+    end type source_t
+
+    integer, parameter :: include_depth = 20
+    character(len=1), parameter :: newline = achar(10)
+    integer :: w_include, w_module, w_procedure, w_submodule, w_use
+
+contains
+
+    subroutine join_files(files, options, input, missing, status)
+        !! `missing`: the modules that are used and in none of the files, without those of the language.
+        type(string_list_t), intent(in) :: files
+        type(input_options_t), intent(in) :: options
+        character(len=:), allocatable, intent(out) :: input
+        type(string_list_t), intent(out) :: missing
+        type(status_t), intent(out) :: status
+        type(source_t), allocatable :: source(:)
+        type(builder_t) :: whole
+        character(len=:), allocatable :: language
+        integer :: i
+
+        input = ''
+        call enter_words()
+        allocate (source(files%n))
+        do i = 1, files%n
+            call read_source(files%items(i)%s, options, source(i)%text, status)
+            if (.not. status%ok()) return
+            call find_modules(source(i))
+        end do
+        language = '2023'
+        if (allocated(options%language)) language = options%language
+        call whole%add('!$fo language('//language//')'//newline)
+        do i = 1, files%n
+            call add_source(source, i, files, whole)
+        end do
+        input = whole%str()
+        call find_missing(source, missing)
+    end subroutine join_files
+
+    subroutine find_missing(source, missing)
+        type(source_t), intent(in) :: source(:)
+        type(string_list_t), intent(inout) :: missing
+        character(len=*), parameter :: known(9) = [character(len=15) :: 'iso_fortran_env', 'iso_c_binding', &
+            'ieee_arithmetic', 'ieee_exceptions', 'ieee_features', 'omp_lib', 'omp_lib_kinds', 'openacc', 'openacc_kinds']
+        character(len=:), allocatable :: name
+        integer :: i, k, other
+        logical :: is_there
+
+        do i = 1, size(source)
+            do k = 1, size(source(i)%needs)
+                is_there = .false.
+                do other = 1, size(source)
+                    if (any(source(other)%gives == source(i)%needs(k))) is_there = .true.
+                end do
+                name = spelled(source(i)%needs(k))
+                if (.not. is_there .and. all(known /= name) .and. .not. missing%has(name)) call missing%push(name)
+            end do
+        end do
+    end subroutine find_missing
+
+    subroutine enter_words()
+        call open_names(spelling)
+        call enter_text(spelling, 'include', w_include)
+        call enter_text(spelling, 'module', w_module)
+        call enter_text(spelling, 'procedure', w_procedure)
+        call enter_text(spelling, 'submodule', w_submodule)
+        call enter_text(spelling, 'use', w_use)
+    end subroutine enter_words
+
+    recursive subroutine add_source(source, i, files, whole)
+        !! In front of it what it needs. A circle of modules is a mistake that the front end finds.
+        type(source_t), intent(inout) :: source(:)
+        integer, intent(in) :: i
+        type(string_list_t), intent(in) :: files
+        type(builder_t), intent(inout) :: whole
+        integer :: k, other
+
+        if (source(i)%is_done) return
+        source(i)%is_done = .true.
+        do k = 1, size(source(i)%needs)
+            if (any(source(i)%gives == source(i)%needs(k))) cycle
+            do other = 1, size(source)
+                if (any(source(other)%gives == source(i)%needs(k))) then
+                    call add_source(source, other, files, whole)
+                    exit
+                end if
+            end do
+        end do
+        call whole%add('# 1 "'//files%items(i)%s//'"'//newline)
+        call whole%add(source(i)%text)
+    end subroutine add_source
+
+    ! ------ One file
+
+    subroutine read_source(name, options, text, status)
+        character(len=*), intent(in) :: name
+        type(input_options_t), intent(in) :: options
+        character(len=:), allocatable, intent(out) :: text
+        type(status_t), intent(out) :: status
+        type(buffer) :: free
+
+        call file_read_all(name, text, status)
+        if (.not. status%ok()) return
+        if (ends_with(name, '.F90') .or. has_directive(text)) then
+            call preprocess(name, options, text, status)
+            if (.not. status%ok()) return
+        end if
+        if (is_fixed(name)) then
+            call to_buffer(text, free)
+            call make_free_form(free)
+            text = to_text(free)
+        end if
+        text = replace_includes(name, options, text, 1)
+    end subroutine read_source
+
+    pure logical function is_fixed(name)
+        character(len=*), intent(in) :: name
+        character(len=:), allocatable :: ending
+        ending = to_lower(name(index(name, '.', back=.true.) + 1:))
+        is_fixed = ending == 'f' .or. ending == 'for' .or. ending == 'ftn' .or. ending == 'f77'
+    end function is_fixed
+
+    pure logical function has_directive(text)
+        character(len=*), intent(in) :: text
+        has_directive = index(newline//text, newline//'#') > 0
+    end function has_directive
+
+    subroutine preprocess(name, options, text, status)
+        character(len=*), intent(in) :: name
+        type(input_options_t), intent(in) :: options
+        character(len=:), allocatable, intent(out) :: text
+        type(status_t), intent(out) :: status
+        type(job_t) :: job
+        type(program_result_t) :: result
+        character(len=:), allocatable :: error
+        integer :: i
+
+        job%program = 'gfortran'
+        if (allocated(options%preprocessor)) job%program = options%preprocessor
+        call job%arguments%push('-cpp')
+        call job%arguments%push('-E')
+        do i = 1, options%macros%n
+            call job%arguments%push('-D'//options%macros%items(i)%s)
+        end do
+        do i = 1, options%folders%n
+            call job%arguments%push('-I'//options%folders%items(i)%s)
+        end do
+        call job%arguments%push(name)
+        call program_run(job, result, status, output=text, error=error)
+        if (status%ok() .and. result%exit_code /= 0) status = status_fail(STD_ERR_FORMAT, name//': '//error)
+    end subroutine preprocess
+
+    recursive function replace_includes(name, options, text, depth) result(whole)
+        !! A line whose file is not found stays. The front end then leaves open what it declares.
+        character(len=*), intent(in) :: name, text
+        type(input_options_t), intent(in) :: options
+        integer, intent(in) :: depth
+        character(len=:), allocatable :: whole
+        character(len=:), allocatable :: line, file, included
+        type(builder_t) :: result
+        type(status_t) :: status
+        integer :: first, behind, number
+
+        whole = text
+        if (depth > include_depth .or. index(to_lower(text), 'include') == 0) return
+        first = 1
+        number = 0
+        do while (first <= len(text))
+            behind = index(text(first:), newline)
+            if (behind == 0) behind = len(text) - first + 2
+            behind = first + behind - 1
+            line = text(first:behind - 1)
+            first = behind + 1
+            number = number + 1
+            file = ''
+            if (index(adjustl(to_lower(line)), 'include') == 1) file = included_file(name, options, line)
+            if (len(file) > 0) then
+                call file_read_all(file, included, status)
+                if (status%ok()) then
+                    call result%add('# 1 "'//file//'"'//newline)
+                    call result%add(replace_includes(file, options, with_end(included), depth + 1))
+                    call result%add('# '//str(number + 1)//' "'//name//'"'//newline)
+                    cycle
+                end if
+            end if
+            call result%add(line//newline)
+        end do
+        whole = result%str()
+    end function replace_includes
+
+    function included_file(name, options, line) result(file)
+        !! Beside the file with the line, then in the folders of the options. Empty if not found.
+        character(len=*), intent(in) :: name, line
+        type(input_options_t), intent(in) :: options
+        character(len=:), allocatable :: file
+        character(len=:), allocatable :: wanted
+        integer :: first, last, i
+
+        file = ''
+        first = scan(line, '''"')
+        if (first == 0) return
+        last = index(line(first + 1:), line(first:first))
+        if (last < 2) return
+        wanted = line(first + 1:first + last - 1)
+        file = name(:scan(name, '/\', back=.true.))//wanted
+        if (file_exists(file)) return
+        do i = 1, options%folders%n
+            file = options%folders%items(i)%s//'/'//wanted
+            if (file_exists(file)) return
+        end do
+        file = ''
+    end function included_file
+
+    pure function with_end(text) result(whole)
+        character(len=*), intent(in) :: text
+        character(len=:), allocatable :: whole
+        whole = text
+        if (len(text) == 0) return
+        if (text(len(text):) /= newline) whole = text//newline
+    end function with_end
+
+    ! ------ Modules
+
+    subroutine find_modules(source)
+        type(source_t), intent(inout) :: source
+        type(buffer) :: text
+        integer :: i, first, name, parent
+
+        source%text = with_end(source%text)
+        allocate (source%gives(0), source%needs(0))
+        call to_buffer(source%text//newline, text)
+        call read_tokens(text)
+        do i = 1, statements
+            first = statement(i)%first
+            if (first + 2 > tokens .or. token(first)%kind /= k_name) cycle
+            if (token(first)%value == w_module .and. token(first + 1)%kind == k_name .and. token(first + 2)%kind == k_end) then
+                if (token(first + 1)%value /= w_procedure) source%gives = [source%gives, token(first + 1)%value]
+            else if (token(first)%value == w_use) then
+                name = first + 1
+                if (is_symbol(name, ',')) name = name + 2               ! use, intrinsic ::
+                if (is_symbol(name, ':')) name = name + 1
+                if (token(name)%kind == k_name) source%needs = [source%needs, token(name)%value]
+            else if (token(first)%value == w_submodule .and. is_symbol(first + 1, '(')) then
+                parent = token(first + 2)%value
+                source%needs = [source%needs, parent]
+                name = first + 3
+                if (is_symbol(name, ':')) then
+                    source%needs = [source%needs, name_of_submodule(parent, token(name + 1)%value)]
+                    name = name + 2
+                end if
+                source%gives = [source%gives, name_of_submodule(parent, token(name + 1)%value)]
+            end if
+        end do
+    end subroutine find_modules
+
+    logical function is_symbol(t, sign)
+        integer, intent(in) :: t
+        character(len=1), intent(in) :: sign
+        is_symbol = token(t)%kind == k_symbol .and. &
+            (token(t)%value == symbol_code(sign, ' ') .or. token(t)%value == symbol_code(sign, sign))
+    end function is_symbol
+
+    integer function name_of_submodule(parent, name) result(n)
+        integer, intent(in) :: parent, name
+        call enter_text(spelling, 'submodule '//spelled(parent)//' '//spelled(name), n)
+    end function name_of_submodule
+
+    function spelled(name) result(text)
+        integer, intent(in) :: name
+        character(len=:), allocatable :: text
+        integer :: i, first
+        first = spelling%first(name)
+        allocate (character(len=spelling%first(name + 1) - first) :: text)
+        do i = 1, len(text)
+            text(i:i) = spelling%text%c(first + i - 1)
+        end do
+    end function spelled
+
+    ! ------ Texts
+
+    subroutine to_buffer(text, b)
+        character(len=*), intent(in) :: text
+        type(buffer), intent(inout) :: b
+        call open_buffer(b, len(text) + 10)
+        call put_text(b, text)
+    end subroutine to_buffer
+
+    function to_text(b) result(text)
+        type(buffer), intent(in) :: b
+        character(len=:), allocatable :: text
+        integer :: i
+        allocate (character(len=b%length) :: text)
+        do i = 1, b%length
+            text(i:i) = b%c(i)
+        end do
+    end function to_text
+
+end module fortcheck_input

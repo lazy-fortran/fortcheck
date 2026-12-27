@@ -1,0 +1,291 @@
+module fortcheck
+    !! Checks Fortran files that belong together.
+    !!
+    !! The front end stops at the first mistake. It is started again without the
+    !! statement at fault until it finds nothing or `limit` mistakes are known.
+    use fortcheck_input, only: input_options_t, join_files
+    use fortran_tokens, only: gap_checked, gap_declaration, gap_name, gap_statement, gap_values
+    use fortstd_program, only: job_t, program_result_t, program_run
+    use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
+    use fortstd_string, only: str, string_list_t, to_lower
+    use fortstd_system, only: file_read_all, file_write_all, folder_create_temporary, folder_remove_tree
+    implicit none
+    private
+    public :: check_options_t, input_options_t, message_t, check_files, message_text
+
+    type :: check_options_t
+        type(input_options_t) :: input
+        integer :: limit = 20                           !! mistakes
+        character(len=:), allocatable :: program        !! that calls `run_worker` with the name of a file and gaps
+        type(string_list_t) :: arguments                !! in front of them
+    end type check_options_t
+
+    type :: message_t
+        character(len=:), allocatable :: file
+        integer :: line = 0
+        integer :: column = 0                           !! 0: not known
+        character(len=:), allocatable :: reason
+        character(len=:), allocatable :: source         !! the line
+    end type message_t
+
+    type :: mistake_t
+        character(len=1) :: kind = ' '                  !! see `is_repeated` of the front end
+        integer :: statement = 0, place = 0
+        character(len=:), allocatable :: text           !! of the program from the place on
+        type(message_t) :: message
+    end type mistake_t
+
+    character(len=1), parameter :: newline = achar(10)
+    integer, parameter :: misplaced_limit = 10          !! statements after which nothing fits any more
+
+contains
+
+    subroutine check_files(files, options, messages, missing, is_complete, status)
+        !! Without `is_complete` there can be more mistakes. Nothing is said about names from the `missing` modules.
+        type(string_list_t), intent(in) :: files
+        type(check_options_t), intent(in) :: options
+        type(message_t), allocatable, intent(out) :: messages(:)
+        type(string_list_t), intent(out) :: missing
+        logical, intent(out) :: is_complete
+        type(status_t), intent(out) :: status
+        character(len=:), allocatable :: input, folder
+        type(status_t) :: removed
+
+        allocate (messages(0))
+        is_complete = .false.
+        call join_files(files, options%input, input, missing, status)
+        if (.not. status%ok()) return
+        call folder_create_temporary('fortcheck-', folder, status)
+        if (.not. status%ok()) return
+        call file_write_all(folder//'/input', input, status)
+        if (status%ok()) call find_mistakes(folder//'/input', input, options, messages, is_complete, status)
+        call folder_remove_tree(folder, removed)
+        call sort_messages(files, messages)
+    end subroutine check_files
+
+    subroutine find_mistakes(name, input, options, messages, is_complete, status)
+        !! `input` is the content of the file `name`.
+        character(len=*), intent(in) :: name, input
+        type(check_options_t), intent(in) :: options
+        type(message_t), allocatable, intent(inout) :: messages(:)
+        logical, intent(out) :: is_complete
+        type(status_t), intent(out) :: status
+        type(mistake_t) :: mistake
+        integer :: gaps(2, 2*options%limit + 100), gap(2), count, misplaced
+        logical :: is_syntax, is_broken
+
+        count = 0
+        misplaced = 0
+        is_broken = .false.
+        is_syntax = .true.                              ! whether the statements have never fitted together
+        do
+            call run_front_end(name, options, gaps(:, 1:count), mistake, is_complete, status)
+            if (is_complete .or. .not. status%ok() .or. count == size(gaps, 2)) return
+            if (mistake%kind /= 's' .and. mistake%kind /= 'm') is_syntax = .false.
+            if ((mistake%kind == 's' .or. mistake%kind == 'm') .and. .not. is_syntax) then
+                ! the statement that was left out began a construct
+                if (gaps(1, count) /= gap_statement .and. gaps(1, count) /= gap_declaration) return
+                gaps(1, count) = gap_values
+                cycle
+            end if
+            if (any(gaps(2, 1:count) == mistake%statement .and. gaps(1, 1:count) == gap_values)) return
+            gap = gap_after(mistake, input)
+            if (any(gaps(1, 1:count) == gap(1) .and. gaps(2, 1:count) == gap(2))) return
+            if (mistake%kind == 's' .and. mistake%place >= len(input)) then      ! an end is missing
+                if (.not. is_broken) messages = [messages, mistake%message]
+                return
+            end if
+            ! a statement at a wrong place can miss what was left out before
+            if (mistake%kind == 'm') misplaced = misplaced + 1
+            if (.not. ((mistake%kind == 'm' .and. count > 0) .or. (mistake%kind == 'e' .and. is_broken))) &
+                messages = [messages, mistake%message]
+            if (mistake%kind == 's' .or. mistake%kind == 'm') is_broken = .true.
+            if (size(messages) == options%limit .or. misplaced == misplaced_limit) return
+            count = count + 1
+            gaps(:, count) = gap
+        end do
+    end subroutine find_mistakes
+
+    pure function gap_after(mistake, input) result(gap)
+        !! What the next run leaves out.
+        type(mistake_t), intent(in) :: mistake
+        character(len=*), intent(in) :: input
+        integer :: gap(2)
+        character(len=:), allocatable :: text
+
+        select case (mistake%kind)
+        case ('n')
+            gap = [gap_name, mistake%place]
+        case ('c', 'e')
+            gap = [gap_checked, mistake%place]
+        case ('a')
+            gap = [gap_statement, mistake%statement]
+        case ('d')
+            gap = [gap_declaration, mistake%statement]
+        case default
+            text = input(mistake%statement:)
+            gap = [gap_declaration, mistake%statement]
+            if (is_action(to_lower(text(:index(text, newline) - 1)))) gap(1) = gap_statement
+        end select
+    end function gap_after
+
+    pure logical function is_action(text)
+        !! Whether a statement that nobody can read declares no name. In doubt it does.
+        character(len=*), intent(in) :: text
+        character(len=*), parameter :: words(12) = [character(len=11) :: 'allocate', 'call', 'close', 'deallocate', &
+            'do', 'else', 'end', 'if', 'open', 'print', 'read', 'write']
+        character(len=:), allocatable :: word
+        is_action = .false.
+        if (index(text, '::') > 0) return
+        word = text(:verify(text//'(', 'abcdefghijklmnopqrstuvwxyz0123456789_') - 1)
+        is_action = any(words == word) .or. index(adjustl(text(len(word) + 1:)), '=') == 1
+    end function is_action
+
+    subroutine run_front_end(name, options, gaps, mistake, is_right, status)
+        character(len=*), intent(in) :: name
+        type(check_options_t), intent(in) :: options
+        integer, intent(in) :: gaps(:, :)
+        type(mistake_t), intent(out) :: mistake
+        logical, intent(out) :: is_right
+        type(status_t), intent(out) :: status
+        type(job_t) :: job
+        type(program_result_t) :: result
+        character(len=:), allocatable :: error
+        integer :: i, behind, state
+
+        job%program = options%program
+        job%arguments = options%arguments
+        call job%arguments%push(name)
+        do i = 1, size(gaps, 2)
+            call job%arguments%push(str(gaps(1, i)))
+            call job%arguments%push(str(gaps(2, i)))
+        end do
+        call program_run(job, result, status, error=error)
+        is_right = status%ok() .and. result%exit_code == 0
+        if (is_right .or. .not. status%ok()) return
+        behind = index(error, newline)
+        state = 1
+        if (behind > 0) then
+            read (error(:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
+        end if
+        if (state == 0) call read_message(error(behind + 1:), mistake, state)
+        if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
+    end subroutine run_front_end
+
+    subroutine read_message(text, mistake, state)
+        !! file:line:column: reason: text of the program
+        character(len=*), intent(in) :: text
+        type(mistake_t), intent(inout) :: mistake
+        integer, intent(out) :: state
+        character(len=:), allocatable :: line, place
+        integer :: first, second, colon
+
+        line = text(:index(text//newline, newline) - 1)
+        first = index(line, ': ')
+        place = line(:max(first - 1, 0))
+        colon = index(place, ':', back=.true.)
+        state = 1
+        if (colon < 2) return
+        read (place(colon + 1:), *, iostat=state) mistake%message%column
+        if (state /= 0) return
+        place = place(:colon - 1)
+        colon = index(place, ':', back=.true.)
+        state = 1
+        if (colon < 2) return
+        read (place(colon + 1:), *, iostat=state) mistake%message%line
+        mistake%message%file = place(:colon - 1)
+        line = line(first + 2:)
+        second = index(line, ': ')
+        mistake%text = ''
+        if (second > 0) mistake%text = line(second + 2:)
+        mistake%message%reason = line
+        if (second > 0) mistake%message%reason = line(:second - 1)
+        if (index(line, 'declared') > 0 .or. index(line, 'component') > 0 .or. index(line, 'no type') > 0 .or. &
+            index(line, 'dummy argument') > 0) then
+            second = verify(to_lower(mistake%text)//' ', 'abcdefghijklmnopqrstuvwxyz0123456789_')
+            if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
+        end if
+        call find_source(mistake)
+    end subroutine read_message
+
+    subroutine find_source(mistake)
+        !! The column is that of the text that the front end has read. Macros and fixed form change it.
+        type(mistake_t), intent(inout) :: mistake
+        character(len=:), allocatable :: text
+        type(status_t) :: status
+        integer :: first, i, length
+
+        mistake%message%source = ''
+        call file_read_all(mistake%message%file, text, status)
+        if (.not. status%ok()) return
+        first = 1
+        do i = 2, mistake%message%line
+            first = first + index(text(first:), newline)
+        end do
+        text = text(first:first + index(text(first:)//newline, newline) - 2)
+        mistake%message%source = text
+        length = min(len(mistake%text), 8)
+        first = mistake%message%column
+        if (first + length - 1 <= len(text)) then
+            if (text(first:first + length - 1) == mistake%text(:length)) return
+        end if
+        mistake%message%column = 0
+        if (length > 0) mistake%message%column = index(text, mistake%text(:length))
+    end subroutine find_source
+
+    subroutine sort_messages(files, messages)
+        !! In the order of the files, then by line and column.
+        type(string_list_t), intent(in) :: files
+        type(message_t), intent(inout) :: messages(:)
+        type(message_t) :: moved
+        integer :: i, k
+
+        do i = 2, size(messages)
+            moved = messages(i)
+            k = i - 1
+            do while (k > 0)
+                if (.not. is_before(files, moved, messages(k))) exit
+                messages(k + 1) = messages(k)
+                k = k - 1
+            end do
+            messages(k + 1) = moved
+        end do
+    end subroutine sort_messages
+
+    logical function is_before(files, a, b)
+        type(string_list_t), intent(in) :: files
+        type(message_t), intent(in) :: a, b
+        integer :: i, first, second
+
+        first = files%n + 1
+        second = files%n + 1
+        do i = files%n, 1, -1
+            if (files%items(i)%s == a%file) first = i
+            if (files%items(i)%s == b%file) second = i
+        end do
+        is_before = first < second
+        if (first /= second) return
+        is_before = a%line < b%line .or. (a%line == b%line .and. a%column < b%column)
+    end function is_before
+
+    function message_text(message) result(text)
+        type(message_t), intent(in) :: message
+        character(len=:), allocatable :: text
+        character(len=:), allocatable :: number, blanks
+        integer :: i
+
+        text = message%file//':'//str(message%line)
+        if (message%column > 0) text = text//':'//str(message%column)
+        text = text//': error: '//message%reason//newline
+        if (len(message%source) == 0) return
+        number = str(message%line)
+        text = text//'  '//number//' | '//message%source//newline
+        if (message%column == 0) return
+        blanks = message%source(:message%column - 1)
+        do i = 1, len(blanks)
+            if (blanks(i:i) /= achar(9)) blanks(i:i) = ' '
+        end do
+        text = text//'  '//repeat(' ', len(number))//' | '//blanks//'^'//newline
+    end function message_text
+
+end module fortcheck

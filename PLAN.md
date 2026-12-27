@@ -2,7 +2,7 @@
 
 ## Design
 
-- **Input** is the tree, names and types of FortFront. fortcheck never reads source text. Contracts are part of the grammar and stand in the tree.
+- **Input** is the tree, names and types of FortFront. The rules of fortcheck never read source text. Contracts are part of the grammar and stand in the tree.
 - **Every place with a risk gets one of three answers:** proven, not proven, marked `unsafe` with a reason. Nothing is passed over in silence, also not a procedure that
   the analysis cannot follow.
 - **One procedure at a time.** Its contract and effects form a summary in the module interface. A change is checked again in this procedure and in callers whose
@@ -14,6 +14,7 @@
 
 ## Steps
 
+0. [x] Files in the order of their modules, included files, preprocessor, all mistakes of the language in one run.
 1. [ ] Values before use, allocation, indices, on the new tree. Done when the test programs of the old analysis give the old findings, or a difference is
        explained as an error of the old one.
 2. [ ] Aliasing of arguments and module variables, ignored status, unreachable code, summaries across modules.

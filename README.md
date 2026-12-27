@@ -3,8 +3,28 @@
 Finds errors in Fortran programs before they run: memory, indices, aliasing, data races, ignored errors, broken contracts. It is a library in Fortran on
 [FortFront](https://github.com/lazy-fortran/fortfront), works with every compiler, and is used through [fo](https://github.com/lazy-fortran/fo) as `fo lint` and `fo check`.
 
-**State:** planned. `fo lint` runs the first version of the analysis today, from the old FortFront
+**State:** the rules of the language are checked, for files that belong together and with all mistakes in one run. The analysis of memory, contracts and data races is planned.
+`fo lint` runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
+
+```
+$ fortcheck p.f90 m.f90
+p.f90:8:17: error: not declared: missing
+  8 |   r = area(a) + missing
+    |                 ^
+m.f90:11:15: error: no component of this type: z
+  11 |     r = p%x*p%z
+     |               ^
+```
+
+The order of the files does not matter. `-I FOLDER` names folders of included files, `-D MACRO` macros for the preprocessor, `--language gnu` one of the
+[languages of FortFront](https://github.com/lazy-fortran/fortfront#readme). Names from a module that is in none of the files are not checked, and the output names the module.
+126 files with 107,000 lines take 0.22 s.
+
+A program calls `check_files` of the module `fortcheck`. The front end ends at the first mistake, so `check_files` starts the program itself again with the arguments that
+`run_worker` of `fortcheck_worker` takes, each time without the statement at fault.
+
+Planned:
 
 ```fortran
 subroutine solve(m, lda, a)
