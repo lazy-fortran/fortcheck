@@ -628,10 +628,11 @@ contains
     branches = branches - 1
   end subroutine follow_unsure
 
-  recursive subroutine follow_if_true(n, condition)
+  recursive subroutine follow_if_true(n, condition, is_first)    ! is_first: no other condition stands before it
     integer, intent(in) :: n, condition
+    logical, intent(in) :: is_first
     logical :: is_certain
-    is_certain = is_impossible(condition, .false.)
+    is_certain = is_first .and. is_impossible(condition, .false.)
     call refine(condition, .true.)
     if (is_certain) conditions = conditions - 1
     call follow_unsure(n)
@@ -643,7 +644,7 @@ contains
     integer, allocatable :: before(:)
     call read_value(node(n)%child)
     call get_state(before)
-    call follow_if_true(node(node(n)%child)%next, node(n)%child)
+    call follow_if_true(node(node(n)%child)%next, node(n)%child, .true.)
     call finish_branch(before, node(n)%child)
   end subroutine follow_if
 
@@ -662,6 +663,7 @@ contains
     integer, intent(in) :: first
     integer :: n, condition
     integer, allocatable :: before(:), after(:)
+    logical :: is_first
     call get_state(after)
     call clear(after)
     n = first
@@ -670,10 +672,15 @@ contains
       case (r_if_then_stmt, r_else_if_stmt)
         condition = node(n)%child
         if (node(condition)%kind == 0) condition = node(condition)%next
-        if (.not. is_dead()) call read_value(condition)
+        is_first = node(n)%kind == r_if_then_stmt
+        if (is_first) then
+          call read_value(condition)
+        else if (.not. is_dead()) then
+          call read_unsure(condition)
+        end if
         call get_state(before)
         n = node(n)%next
-        call follow_if_true(n, condition)
+        call follow_if_true(n, condition, is_first)
         call join(after)
         call set_state(before)
         call refine(condition, .false.)

@@ -448,6 +448,13 @@ contains
     do while (i <= n .and. u(i) > 0)
       i = i + 1
     end do
+    do i = 1, len(s) + 1
+      if (i > len(s)) then
+        k = 0
+      else if (s(i:i) == ' ') then
+        k = 1
+      end if
+    end do
     old(n) = 1
     if (n > m) u(m + 1) = 1
     if (dims == 3) v(dims + 1) = 1
