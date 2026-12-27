@@ -13,7 +13,10 @@ module fortcheck_input
     use names, only: enter_text, open_names
     implicit none
     private
-    public :: input_options_t, is_fixed_form, join_files, read_file
+    public :: input_options_t, is_fixed_form, join_files, read_file, FILE_START, LEFT_OUT
+
+    character(len=3), parameter :: FILE_START = '!##'
+    character(len=3), parameter :: LEFT_OUT = '!# '     !! in front of lines whose text depends on macros
 
     type :: input_options_t
         character(len=:), allocatable :: language       !! such as 2018 or gnu. 2023 if not given
@@ -115,7 +118,7 @@ contains
                 end if
             end do
         end do
-        call whole%add('# 1 "'//files%items(i)%s//'"'//newline)
+        call whole%add(FILE_START//newline//'# 1 "'//files%items(i)%s//'"'//newline)
         call whole%add(source(i)%text)
     end subroutine add_source
 
@@ -127,10 +130,13 @@ contains
         character(len=:), allocatable, intent(out) :: text
         type(status_t), intent(out) :: status
         type(buffer) :: free
+        character(len=:), allocatable :: conditional
 
+        conditional = ''
         call read_file(name, options, text, status)
         if (.not. status%ok()) return
         if (ends_with(name, '.F90') .or. has_directive(text)) then
+            conditional = conditional_lines(text)
             call preprocess(name, options, text, status)
             if (.not. status%ok()) return
         end if
@@ -140,6 +146,7 @@ contains
             text = to_text(free)
         end if
         text = replace_includes(name, options, text, 1)
+        if (len(conditional) > 0) text = conditional//'# 1 "'//name//'"'//newline//text
     end subroutine read_source
 
     subroutine read_file(name, options, text, status)
@@ -198,6 +205,31 @@ contains
         character(len=*), intent(in) :: text
         has_directive = index(newline//text, newline//'#') > 0
     end function has_directive
+
+    pure function conditional_lines(text) result(lines)
+        !! As comments, for rules that must not say that something is never used.
+        character(len=*), intent(in) :: text
+        character(len=:), allocatable :: lines
+        character(len=:), allocatable :: line
+        integer :: first, behind, depth
+
+        lines = ''
+        depth = 0
+        first = 1
+        do while (first <= len(text))
+            behind = first + index(text(first:)//newline, newline)
+            line = adjustl(text(first:min(behind - 2, len(text))))
+            first = behind
+            if (index(line, '#') == 1) then
+                line = adjustl(line(2:))
+                if (index(line, 'if') == 1) depth = depth + 1
+                if (index(line, 'endif') == 1) depth = depth - 1
+                if (index(line, 'define') == 1) lines = lines//LEFT_OUT//line//newline
+            else if (depth > 0 .and. index(to_lower(line), 'use ') /= 1 .and. index(to_lower(line), 'use,') /= 1) then
+                lines = lines//LEFT_OUT//line//newline
+            end if
+        end do
+    end function conditional_lines
 
     subroutine preprocess(name, options, text, status)
         character(len=*), intent(in) :: name

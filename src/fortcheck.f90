@@ -26,6 +26,7 @@ module fortcheck
         integer :: column = 0                           !! 0: not known
         character(len=:), allocatable :: reason
         character(len=:), allocatable :: source         !! the line
+        logical :: is_advice = .false.                  !! no mistake, but better changed
     end type message_t
 
     type :: mistake_t
@@ -169,7 +170,9 @@ contains
             call take_mistake(error, options%input, mistake, state)
             if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
             if (state /= 0 .or. .not. is_right) return
-            if (size(messages) < options%limit) messages = [messages, mistake%message]
+            mistake%message%is_advice = mistake%kind == 'u'
+            if (mistake%message%is_advice .or. count(.not. messages%is_advice) < options%limit) &
+                messages = [messages, mistake%message]
         end do
     end subroutine run_front_end
 
@@ -220,8 +223,10 @@ contains
         mistake%message%reason = line
         if (second > 0) mistake%message%reason = line(:second - 1)
         if (index(line, 'declared') > 0 .or. index(line, 'component') > 0 .or. index(line, 'no type') > 0 .or. &
-            index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0 .or. mistake%kind == 'v') then
+            index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0 .or. &
+            mistake%kind == 'v' .or. mistake%kind == 'u') then
             second = verify(to_lower(mistake%text)//' ', 'abcdefghijklmnopqrstuvwxyz0123456789_')
+            if (index(to_lower(mistake%text), 'operator(') == 1) second = index(mistake%text, ')') + 1
             if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
         end if
         call find_source(options, mistake)
@@ -316,7 +321,7 @@ contains
 
         text = message%file//':'//str(message%line)
         if (message%column > 0) text = text//':'//str(message%column)
-        text = text//': error: '//message%reason//newline
+        text = text//trim(merge(': advice:', ': error: ', message%is_advice))//' '//message%reason//newline
         if (len(message%source) == 0) return
         number = str(message%line)
         text = text//'  '//number//' | '//message%source//newline

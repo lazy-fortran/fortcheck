@@ -22,7 +22,8 @@
 4. [ ] Report of every place that is not proven. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
 5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow.
 6. [ ] Data races in OpenMP and `do concurrent`, lifetime of pointers.
-7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. All cases of a `select case` over named constants
+7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. Imported names
+       that nothing needs are found already. All cases of a `select case` over named constants
        handled.
 8. [ ] Contracts on types, contents of arrays and earlier values. Ranges and units of numbers. Each only when a program of ours needs it.
 
