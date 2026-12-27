@@ -682,3 +682,38 @@ end subroutine s
 => m.f90:6:22: imported and never used: c
 => m.f90:8:3: not declared: x
 => m.f90:9:7: needs a logical value
+--- a file that cannot be bridged is left out
++++ a.f90
+subroutine twice()
+end subroutine twice
++++ b.f90
+subroutine first()
+end subroutine first
+subroutine twice()
+end subroutine twice
++++ c.f90
+subroutine other(i)
+  use iso_fortran_env, only: int8
+  implicit none
+  integer, intent(out) :: i
+  i = j
+end subroutine other
+=> b.f90:3:12: declared twice: twice
+=> c.f90:2:30: imported and never used: int8
+=> c.f90:5:7: not declared: j
+... more
+--- files of different programs
++++ a.f90
+subroutine twice()
+end subroutine twice
++++ b.f90
+! another one
+subroutine twice()
+end subroutine twice
++++ c.f90
+subroutine other(i)
+  implicit none
+  integer, intent(out) :: i
+  i = j
+end subroutine other
+=> c.f90:4:7: not declared: j

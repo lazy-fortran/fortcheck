@@ -3,7 +3,7 @@ module fortcheck
     !!
     !! The front end stops at the first mistake. It is started again without the
     !! statement at fault until it finds nothing or `limit` mistakes are known.
-    use fortcheck_input, only: input_options_t, join_files, read_file
+    use fortcheck_input, only: FILE_START, input_options_t, join_files, read_file
     use fortran_tokens, only: gap_checked, gap_declaration, gap_name, gap_statement, gap_values
     use fortstd_program, only: job_t, program_result_t, program_run
     use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
@@ -60,35 +60,67 @@ contains
         call folder_create_temporary('fortcheck-', folder, status)
         if (.not. status%ok()) return
         call file_write_all(folder//'/input', input, status)
-        if (status%ok()) call find_mistakes(folder//'/input', input, options, messages, is_complete, status)
+        if (status%ok()) call find_mistakes(folder//'/input', input, options, messages, unread, is_complete, status)
         call folder_remove_tree(folder, removed)
         call sort_messages(files, messages)
     end subroutine check_files
 
-    subroutine find_mistakes(name, input, options, messages, is_complete, status)
+    subroutine find_mistakes(name, input, options, messages, unread, is_complete, status)
         !! `input` is the content of the file `name`.
-        character(len=*), intent(in) :: name, input
+        character(len=*), intent(in) :: name
+        character(len=:), allocatable, intent(inout) :: input
         type(check_options_t), intent(in) :: options
         type(message_t), allocatable, intent(inout) :: messages(:)
+        type(string_list_t), intent(inout) :: unread
         logical, intent(out) :: is_complete
         type(status_t), intent(out) :: status
         type(mistake_t) :: mistake
-        integer :: gaps(2, 2*options%limit + 100), gap(2), count, misplaced
-        logical :: is_syntax, is_broken
+        integer :: gaps(2, 2*options%limit + 100), count, misplaced
+        logical :: is_syntax, is_broken, is_bridged, is_right, has_lost_file
 
         count = 0
         misplaced = 0
         is_broken = .false.
         is_syntax = .true.                              ! whether the statements have never fitted together
+        has_lost_file = .false.
+        is_complete = .false.
         do
-            call run_front_end(name, options, gaps(:, 1:count), mistake, messages, is_complete, status)
-            if (is_complete .or. .not. status%ok() .or. count == size(gaps, 2)) return
+            call run_front_end(name, options, gaps(:, 1:count), mistake, messages, is_right, status)
+            is_complete = is_right .and. .not. has_lost_file
+            if (is_right .or. .not. status%ok() .or. count == size(gaps, 2)) return
             if (mistake%kind /= 's' .and. mistake%kind /= 'm') is_syntax = .false.
-            if ((mistake%kind == 's' .or. mistake%kind == 'm') .and. .not. is_syntax) then
+            if (is_twin(input, mistake)) then
+                call unread%push(mistake%message%file//': '//mistake%message%reason)
+                call leave_out_file(input, mistake%statement)
+                call file_write_all(name, input, status)
+                if (.not. status%ok()) return
+                cycle
+            end if
+            call bridge()
+            if (size(messages) == options%limit) return
+            if (is_bridged) cycle
+            if (mistake%statement > len(input)) return
+            call leave_out_file(input, mistake%statement)
+            call file_write_all(name, input, status)
+            if (.not. status%ok()) return
+            has_lost_file = .true.
+            is_broken = .false.
+            misplaced = 0
+        end do
+
+    contains
+
+        subroutine bridge()
+            !! A message and a gap, so that the next run gets further.
+            integer :: gap(2)
+
+            is_bridged = .false.
+            if ((mistake%kind == 's' .or. mistake%kind == 'm') .and. .not. is_syntax .and. count > 0) then
                 ! the statement that was left out began a construct
                 if (gaps(1, count) /= gap_statement .and. gaps(1, count) /= gap_declaration) return
                 gaps(1, count) = gap_values
-                cycle
+                is_bridged = .true.
+                return
             end if
             if (any(gaps(2, 1:count) == mistake%statement .and. gaps(1, 1:count) == gap_values)) return
             gap = gap_after(mistake, input)
@@ -102,11 +134,46 @@ contains
             if (.not. ((mistake%kind == 'm' .and. count > 0) .or. (mistake%kind == 'e' .and. is_broken))) &
                 messages = [messages, mistake%message]
             if (mistake%kind == 's' .or. mistake%kind == 'm') is_broken = .true.
-            if (size(messages) == options%limit .or. misplaced == misplaced_limit) return
+            if (misplaced == misplaced_limit) return
             count = count + 1
             gaps(:, count) = gap
-        end do
+            is_bridged = .true.
+        end subroutine bridge
+
     end subroutine find_mistakes
+
+    pure logical function is_twin(input, mistake)
+        !! The first statement of a file declares what another file has. They belong to different programs.
+        character(len=*), intent(in) :: input
+        type(mistake_t), intent(in) :: mistake
+        integer :: line, behind
+
+        is_twin = .false.
+        if (index(mistake%message%reason, 'declared twice') /= 1) return
+        line = mistake%statement
+        do
+            behind = index(input(:line - 1), newline, back=.true.)
+            if (behind == 0) return
+            line = index(input(:behind - 1), newline, back=.true.) + 1
+            if (input(line:behind) == FILE_START//newline) exit
+            if (scan(adjustl(input(line:behind)), '!#'//newline) /= 1) return
+        end do
+        is_twin = .true.
+    end function is_twin
+
+    pure subroutine leave_out_file(input, place)
+        !! The one with the place becomes blank, so that all other places stay.
+        character(len=:), allocatable, intent(inout) :: input
+        integer, intent(in) :: place
+        integer :: first, behind, i
+
+        first = index(input(:place), newline//FILE_START//newline, back=.true.) + 1
+        behind = index(input(place:), newline//FILE_START//newline)
+        behind = merge(place + behind, len(input) + 1, behind > 0)
+        do i = first, behind - 1
+            if (input(i:i) /= newline) input(i:i) = ' '
+        end do
+    end subroutine leave_out_file
 
     pure function gap_after(mistake, input) result(gap)
         !! What the next run leaves out.

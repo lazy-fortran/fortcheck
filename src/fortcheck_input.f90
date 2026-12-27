@@ -41,7 +41,8 @@ contains
 
     subroutine join_files(files, options, input, missing, unread, status)
         !! `missing`: the modules that are used and in none of the files, without those of the language.
-        !! `unread`: files that the preprocessor rejects, with its reason. They are left out.
+        !! `unread`: files that are left out, with the reason: the preprocessor rejects them, or a file in front
+        !! of them has a module with the same name. Those belong to different programs.
         type(string_list_t), intent(in) :: files
         type(input_options_t), intent(in) :: options
         character(len=:), allocatable, intent(out) :: input
@@ -61,6 +62,7 @@ contains
             if (.not. status%ok()) return
             if (len(error) > 0) call unread%push(files%items(i)%s//': '//error)
             call find_modules(source(i))
+            call leave_out_twin(source(:i), files, unread)
         end do
         language = '2023'
         if (allocated(options%language)) language = options%language
@@ -71,6 +73,25 @@ contains
         input = whole%str()
         call find_missing(source, missing)
     end subroutine join_files
+
+    subroutine leave_out_twin(source, files, unread)
+        !! Looks at the last source.
+        type(source_t), intent(inout) :: source(:)
+        type(string_list_t), intent(in) :: files
+        type(string_list_t), intent(inout) :: unread
+        integer :: i, k, last
+
+        last = size(source)
+        do i = 1, last - 1
+            do k = 1, size(source(last)%gives)
+                if (all(source(i)%gives /= source(last)%gives(k))) cycle
+                call unread%push(files%items(last)%s//': '//spelled(source(last)%gives(k))//' stands in '// &
+                    files%items(i)%s//' too')
+                source(last) = source_t(text='', gives=[integer ::], needs=[integer ::])
+                return
+            end do
+        end do
+    end subroutine leave_out_twin
 
     subroutine find_missing(source, missing)
         type(source_t), intent(in) :: source(:)
