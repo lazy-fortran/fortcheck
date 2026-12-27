@@ -12,10 +12,12 @@ module fortcheck_worker
     use fortstd_string, only: string_list_t, to_lower
     use fortstd_system, only: file_read_all
     use front_end, only: open_front_end, read_program
+    use ignored_status, only: find_ignored_status
     use messages, only: is_limited, is_repeated
     use names, only: enter_text
     use program_units, only: find_meaning, open_meaning
     use short_circuit, only: find_short_circuits
+    use unreachable, only: find_unreachable
     use unused_names, only: find_unused_names, open_name
     use value_flow, only: find_value_mistakes
     implicit none
@@ -73,6 +75,8 @@ contains
         call find_idle_programs(open_names)
         call find_effects()
         call find_aliases()
+        call find_ignored_status(open_names)
+        call find_unreachable(input)
         stop
     end subroutine run_worker
 

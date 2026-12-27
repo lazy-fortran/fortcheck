@@ -4,21 +4,20 @@
 ! has at least no negative size is taken for granted.
 module index_flow
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: token, spelling, k_name
-  use names, only: enter_text
+  use fortran_tokens, only: token, k_name
   use messages, only: note
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_named, e_images, e_empty, e_parentheses, e_element, &
                   e_part, e_substring, e_intrinsic, e_call
   use expressions, only: operator_at, w_not, op_and, op_or, op_multiply, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal
-  use rule_numbers, only: r_module, r_submodule, r_derived_type_def, r_derived_type_stmt, r_interface_block, &
-                          r_type_declaration_stmt, r_data_component_def_stmt, r_attr_spec, r_component_attr_spec, r_entity_decl, &
+  use rule_numbers, only: r_module, r_submodule, r_derived_type_def, r_interface_block, &
+                          r_attr_spec, r_component_attr_spec, r_entity_decl, &
                           r_component_decl, r_array_spec, r_component_array_spec, r_assumed_size_spec, r_implied_shape_spec, &
                           r_assumed_implied_spec, r_explicit_shape_spec, r_assumed_shape_spec, r_block_construct, &
                           r_common_stmt, r_equivalence_stmt, r_volatile_stmt, r_namelist_stmt, r_main_program, &
                           r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, r_execution_part, &
                           r_case_value_range, r_case_value
-  use symbols, only: symbol, symbols_used, types, entry, scope, s_variable, s_component, s_constant, b_integer, b_logical, &
+  use symbols, only: symbol, symbols_used, types, entry, scope, s_component, s_constant, b_integer, b_logical, &
                      b_character
   use intrinsics, only: i_size, i_lbound, i_ubound, i_len
   use constant_values, only: find_value
