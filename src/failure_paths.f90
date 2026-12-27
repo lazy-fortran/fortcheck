@@ -6,7 +6,7 @@ module failure_paths
   use fortran_tokens, only: source_text, spelling, token, k_end, k_name, k_text
   use messages, only: advise
   use names, only: enter_text
-  use tree, only: node, nodes, e_name, e_literal, e_member, e_call
+  use tree, only: node, nodes, e_name, e_literal, e_member, e_call, e_intrinsic
   use references, only: interface_of, procedure_named
   use rule_numbers, only: r_main_program, r_program_stmt, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
                           r_execution_part, r_stop_stmt, r_error_stop_stmt, r_stop_code, r_assignment_stmt, r_include_stmt
@@ -120,7 +120,7 @@ contains
 
   recursive subroutine follow(n, unit)               ! unit: the symbol of the program or procedure
     integer, intent(in) :: n, unit
-    integer :: child
+    integer :: child, name
     if (n == 0) return
     child = node(n)%child
     select case (node(n)%kind)
@@ -133,14 +133,18 @@ contains
         if (types(node(child)%type)%base /= b_character .and. .not. is_zero(child)) can_fail(unit) = .true.
       end if
       child = node(n)%child
-    case (e_call)
-      if (node(n)%symbol == 0) then
+    case (e_call, e_intrinsic)
+      name = 0
+      if (node(child)%kind == e_name) name = token(node(child)%token)%value
+      if (node(n)%kind == e_call .and. node(n)%symbol > 0) then
+        if (symbol(node(n)%symbol)%inner > 0) name = 0           ! the program has its own
+      end if
+      if (name == w_abort) can_fail(unit) = .true.
+      if (name == w_exit .and. node(child)%next > 0) then
+        if (.not. is_zero(node(child)%next)) can_fail(unit) = .true.
+      end if
+      if (node(n)%kind == e_call .and. node(n)%symbol == 0) then
         can_fail(unit) = .true.
-      else if (symbol(node(n)%symbol)%kind == s_unknown .and. symbol(node(n)%symbol)%token == 0) then      ! known to the compiler
-        if (symbol(node(n)%symbol)%name == w_abort) can_fail(unit) = .true.
-        if (symbol(node(n)%symbol)%name == w_exit .and. node(child)%next > 0) then
-          if (.not. is_zero(node(child)%next)) can_fail(unit) = .true.
-        end if
       else                                           ! the name in front stands for all procedures of a generic name
         if (node(child)%kind == e_member) call follow(node(child)%child, unit)
         if (node(child)%kind == e_name .or. node(child)%kind == e_member) child = node(child)%next

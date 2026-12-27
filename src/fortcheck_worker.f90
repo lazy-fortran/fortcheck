@@ -17,7 +17,7 @@ module fortcheck_worker
     use front_end, only: open_front_end, read_program
     use ignored_status, only: find_ignored_status
     use loop_order, only: find_loop_order
-    use messages, only: is_limited, is_repeated
+    use messages, only: is_repeated
     use missing_declarations, only: find_missing_declarations
     use names, only: enter_text
     use parallel_regions, only: open_regions
@@ -72,7 +72,6 @@ contains
             call add_gap(gap(1), gap(2))
             if (gap(1) == gap_statement .or. gap(1) == gap_declaration) left_out_at = [left_out_at, gap(2)]
         end do
-        is_limited = .false.
         is_repeated = .true.
         call open_front_end()
         call open_meaning()

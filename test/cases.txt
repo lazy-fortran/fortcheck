@@ -1552,6 +1552,7 @@ contains
 end module m
 => a.f90:14:7: perhaps above the upper bound: k
 => a.f90:16:21: perhaps above the upper bound: 3
+=> a.f90:18:20: an argument with a size of its own needs !$fo unsafe(size) and a reason in this file: b
 => a.f90:22:10: the procedure needs require(n <= size(a) .and. k > 0): s
 --- strict: values and memory that are there only on some ways
 ... strict
@@ -2080,3 +2081,63 @@ c     which the letter in column 1 makes a comment
       LOGICAL
      1  B
 => p.f:4:7: the types do not fit together
+--- strict: arguments whose size a caller can miss, and procedures without an interface
+... strict
++++ sizes.f90
+module settings
+  use, intrinsic :: iso_c_binding, only: c_char, c_int
+  implicit none
+contains
+  subroutine set_config(message)
+    character(len=1024), intent(out) :: message
+    message = 'none'
+  end subroutine set_config
+  subroutine clear(x, y, n)
+    integer, intent(in) :: n
+    real, intent(out) :: x(n), y(*)
+    x = 0
+    y(1:0) = 0
+  end subroutine clear
+  subroutine free_size(text, letter, x, list)
+    character(len=*), intent(in) :: text
+    character(len=1), intent(in) :: letter
+    real, intent(inout) :: x(:)
+    real, allocatable, intent(inout) :: list(:)
+    if (text == letter) x = 0
+    if (allocated(list)) deallocate (list)
+  end subroutine free_size
+end module settings
+subroutine user()
+  implicit none
+  external :: old
+  call old(1)
+end subroutine user
++++ marked_sizes.f90
+!$fo unsafe(size): the callers of this old interface are checked by hand
+!$fo unsafe(interface): old has no module
+subroutine wrapper(x)
+  implicit none
+  real, intent(inout) :: x(3)
+  external :: older
+  call older(x)
+end subroutine wrapper
+=> sizes.f90:5:25: an argument with a size of its own needs !$fo unsafe(size) and a reason in this file: message
+=> sizes.f90:9:20: an argument with a size of its own needs !$fo unsafe(size) and a reason in this file: x
+=> sizes.f90:9:23: an argument with a size of its own needs !$fo unsafe(size) and a reason in this file: y
+=> sizes.f90:26:15: a procedure without an interface needs !$fo unsafe(interface) and a reason in this file: old
+--- a loop that begins with the value its variable has
++++ a.f90
+subroutine rest(a, n)
+  implicit none
+  integer, intent(in) :: n
+  integer, intent(inout) :: a(n)
+  integer :: i
+  i = 1
+  do while (i < n)
+    if (a(i) == 0) exit
+    i = i + 1
+  end do
+  do i = i, n
+    a(i) = 1
+  end do
+end subroutine rest

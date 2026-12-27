@@ -1,4 +1,5 @@
-! Places that the analysis cannot judge, for the level strict: pointers, parallel regions and calls to C. A person has judged them if the
+! Places that the analysis cannot judge, for the level strict: pointers, parallel regions, calls to C, arguments with a size that a
+! caller can miss, and procedures without an interface. A person has judged them if the
 ! file has a line such as !$fo unsafe(pointer): the list is freed in close_list. A line without a reason does not count.
 module unsafe_places
   use fortstd_string, only: to_lower
@@ -9,7 +10,8 @@ module unsafe_places
   use expressions, only: is_symbol
   use messages, only: advise
   use omp_directives, only: directive, directive_count
-  use symbols, only: symbol, symbols_used, s_variable, s_component, s_function
+  use symbols, only: symbol, symbols_used, scope, types, s_variable, s_component, s_function, s_subroutine, a_explicit, &
+                     a_assumed_size, b_character
   implicit none
   private
   public :: find_unsafe_places
@@ -41,6 +43,12 @@ contains
       if (all(symbol(i)%kind /= [s_variable, s_component, s_function])) cycle
       call report(symbol(i)%token, 'pointer', 'a pointer')
     end do
+    do i = 1, symbols_used
+      if (symbol(i)%token == 0 .or. symbol(i)%token > program_tokens) cycle
+      if (has_no_interface(i)) call report(symbol(i)%token, 'interface', 'a procedure without an interface')
+      if (.not. has_fixed_size(i)) cycle
+      if (.not. is_for_c(scope(symbol(i)%scope)%owner, w_bind)) call report(symbol(i)%token, 'size', 'an argument with a size of its own')
+    end do
     do t = 1, program_tokens - 2
       if (token(t)%kind /= k_name) cycle
       first = token(statement(statement_of(t))%first)%value
@@ -60,6 +68,38 @@ contains
       end do
     end do
   end subroutine find_unsafe_places
+
+  function has_no_interface(s) result(answer)        ! nothing compares the arguments of its calls
+    integer, intent(in) :: s
+    logical :: answer
+    answer = symbol(s)%is_external .and. symbol(s)%arguments < 0 .and. &
+             any(symbol(s)%kind == [s_subroutine, s_function, s_variable])
+  end function has_no_interface
+
+  function has_fixed_size(s) result(answer)          ! x(n), x(*) or a text(len=8): a caller can give less memory
+    integer, intent(in) :: s
+    logical :: answer
+    answer = .false.
+    if (symbol(s)%argument == 0 .or. symbol(s)%kind /= s_variable .or. symbol(s)%type == 0) return
+    if (symbol(s)%is_pointer .or. symbol(s)%is_allocatable .or. symbol(s)%is_value) return
+    answer = symbol(s)%rank > 0 .and. any(symbol(s)%shape == [a_explicit, a_assumed_size])
+    if (types(symbol(s)%type)%base == b_character) &
+      answer = answer .or. types(symbol(s)%type)%length > 1 .or. symbol(s)%length > 0
+  end function has_fixed_size
+
+  function is_for_c(s, w_bind) result(answer)        ! a procedure with bind, which needs the marker ffi
+    integer, intent(in) :: s, w_bind
+    logical :: answer
+    integer :: i, t
+    answer = .false.
+    if (s == 0) return
+    if (symbol(s)%token == 0) return
+    i = statement_of(symbol(s)%token)
+    do t = symbol(s)%token, tokens
+      if (statement_of(t) /= i) exit
+      if (token(t)%kind == k_name .and. token(t)%value == w_bind) answer = .true.
+    end do
+  end function is_for_c
 
   subroutine report(t, kind, what)
     integer, intent(in) :: t

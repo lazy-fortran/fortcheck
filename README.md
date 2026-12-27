@@ -63,7 +63,7 @@ every way that leads to it.
 
 With `--strict`, every place is reported that is not proven to be right: indices, substrings, memory, contracts, values that are given on some ways only, and
 procedures with `goto` or `entry`. Pointers, parallel regions and calls to C are reported too, unless the file has a line such as
-`!$fo unsafe(pointer): the list is freed in close_list`. The other kinds are `omp` and `ffi`. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
+`!$fo unsafe(pointer): the list is freed in close_list`. The other kinds are `omp`, `ffi`, `size` for text and array arguments with a size of their own, and `interface` for procedures without an interface. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
 value, values that other procedures have to give, overflow, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
 
 [Safe Fortran](https://github.com/lazy-fortran/standard/blob/main/docs/safe-fortran.md) defines rules, levels and contracts, [PLAN.md](PLAN.md) the order of work and the
