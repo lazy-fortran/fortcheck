@@ -41,12 +41,13 @@ module fortcheck
 
 contains
 
-    subroutine check_files(files, options, messages, missing, is_complete, status)
-        !! Without `is_complete` there can be more mistakes. Nothing is said about names from the `missing` modules.
+    subroutine check_files(files, options, messages, missing, unread, is_complete, status)
+        !! Without `is_complete` there can be more mistakes. Nothing is said about names from the `missing` modules,
+        !! and nothing about the `unread` files, which stand there with the reason.
         type(string_list_t), intent(in) :: files
         type(check_options_t), intent(in) :: options
         type(message_t), allocatable, intent(out) :: messages(:)
-        type(string_list_t), intent(out) :: missing
+        type(string_list_t), intent(out) :: missing, unread
         logical, intent(out) :: is_complete
         type(status_t), intent(out) :: status
         character(len=:), allocatable :: input, folder
@@ -54,7 +55,7 @@ contains
 
         allocate (messages(0))
         is_complete = .false.
-        call join_files(files, options%input, input, missing, status)
+        call join_files(files, options%input, input, missing, unread, status)
         if (.not. status%ok()) return
         call folder_create_temporary('fortcheck-', folder, status)
         if (.not. status%ok()) return

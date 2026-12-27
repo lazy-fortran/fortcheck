@@ -7,7 +7,7 @@ module fortcheck_input
     use fortran_tokens, only: k_end, k_name, k_symbol, k_text, read_tokens, spelling, statement, &
         statements, symbol_code, token, tokens
     use fortstd_program, only: job_t, program_result_t, program_run
-    use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
+    use fortstd_status, only: status_t
     use fortstd_string, only: builder_t, ends_with, replace_all, str, string_list_t, to_lower
     use fortstd_system, only: file_exists, file_read_all
     use names, only: enter_text, open_names
@@ -39,14 +39,16 @@ module fortcheck_input
 
 contains
 
-    subroutine join_files(files, options, input, missing, status)
+    subroutine join_files(files, options, input, missing, unread, status)
         !! `missing`: the modules that are used and in none of the files, without those of the language.
+        !! `unread`: files that the preprocessor rejects, with its reason. They are left out.
         type(string_list_t), intent(in) :: files
         type(input_options_t), intent(in) :: options
         character(len=:), allocatable, intent(out) :: input
-        type(string_list_t), intent(out) :: missing
+        type(string_list_t), intent(out) :: missing, unread
         type(status_t), intent(out) :: status
         type(source_t), allocatable :: source(:)
+        character(len=:), allocatable :: error
         type(builder_t) :: whole
         character(len=:), allocatable :: language
         integer :: i
@@ -55,8 +57,9 @@ contains
         call enter_words()
         allocate (source(files%n))
         do i = 1, files%n
-            call read_source(files%items(i)%s, options, source(i)%text, status)
+            call read_source(files%items(i)%s, options, source(i)%text, error, status)
             if (.not. status%ok()) return
+            if (len(error) > 0) call unread%push(files%items(i)%s//': '//error)
             call find_modules(source(i))
         end do
         language = '2023'
@@ -124,20 +127,21 @@ contains
 
     ! ------ One file
 
-    subroutine read_source(name, options, text, status)
+    subroutine read_source(name, options, text, error, status)
         character(len=*), intent(in) :: name
         type(input_options_t), intent(in) :: options
-        character(len=:), allocatable, intent(out) :: text
+        character(len=:), allocatable, intent(out) :: text, error       !! error: of the preprocessor
         type(status_t), intent(out) :: status
         type(buffer) :: free
         character(len=:), allocatable :: conditional
 
         conditional = ''
+        error = ''
         call read_file(name, options, text, status)
         if (.not. status%ok()) return
         if (ends_with(name, '.F90') .or. has_directive(text)) then
             conditional = conditional_lines(text)
-            call preprocess(name, options, text, status)
+            call preprocess(name, options, text, error, status)
             if (.not. status%ok()) return
         end if
         if (is_fixed_form(name, text)) then
@@ -231,15 +235,16 @@ contains
         end do
     end function conditional_lines
 
-    subroutine preprocess(name, options, text, status)
+    subroutine preprocess(name, options, text, error, status)
         character(len=*), intent(in) :: name
         type(input_options_t), intent(in) :: options
         character(len=:), allocatable, intent(inout) :: text
+        character(len=:), allocatable, intent(out) :: error
         type(status_t), intent(out) :: status
         type(job_t) :: job
         type(program_result_t) :: result
-        character(len=:), allocatable :: error, input, output
-        integer :: i
+        character(len=:), allocatable :: input, output
+        integer :: at, i
 
         job%program = 'gfortran'
         if (allocated(options%preprocessor)) job%program = options%preprocessor
@@ -263,7 +268,16 @@ contains
         end if
         call program_run(job, result, status, input=input, output=output, error=error)
         text = replace_all(output, '"<stdin>"', '"'//name//'"')
-        if (status%ok() .and. result%exit_code /= 0) status = status_fail(STD_ERR_FORMAT, name//': '//error)
+        if (.not. status%ok()) return
+        if (result%exit_code == 0) then
+            error = ''
+            return
+        end if
+        text = ''
+        at = index(error, 'Error: ')
+        if (at > 0) error = error(at + 7:)
+        error = error(:index(error//newline, newline) - 1)
+        if (error == '') error = 'the preprocessor failed'
     end subroutine preprocess
 
     recursive function replace_includes(name, options, text, depth) result(whole)

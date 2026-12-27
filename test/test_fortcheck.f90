@@ -7,7 +7,7 @@ program test_fortcheck
     use fortstd_string, only: starts_with, str, string_list_t
     use fortstd_system, only: file_write_all, folder_create_temporary, folder_remove_tree, program_own
     implicit none
-    type(string_list_t) :: arguments, files, expected
+    type(string_list_t) :: arguments, files, expected, unread
     type(status_t) :: status
     character(len=:), allocatable :: folder, title, name, text
     character(len=300) :: line
@@ -49,6 +49,7 @@ program test_fortcheck
     call run_case()
     call test_missing()
     call test_open_file()
+    call test_unread_file()
     call folder_remove_tree(folder, status)
     if (failures > 0) error stop 1
     print '(i0,a)', cases, ' cases'
@@ -70,7 +71,7 @@ contains
         type(check_options_t) :: options
         call program_own(options%program, status)
         call options%arguments%push('--worker')
-        call check_files(files, options, messages, missing, is_complete, status)
+        call check_files(files, options, messages, missing, unread, is_complete, status)
         if (.not. status%ok()) error stop 'the check failed'
     end subroutine check
 
@@ -115,6 +116,29 @@ contains
         print '(a)', 'the missing module is not named'
     end subroutine test_missing
 
+    subroutine test_unread_file()
+        !! A missing file for the preprocessor does not keep the others from being checked.
+        type(message_t), allocatable :: messages(:)
+        type(string_list_t) :: missing
+        logical :: is_complete
+
+        files = string_list_t()
+        name = folder//'/unread.F90'
+        text = 'module unread'//achar(10)//'#include "not_here.h"'//achar(10)//'end module unread'//achar(10)
+        call finish_file()
+        name = folder//'/reads.f90'
+        text = 'program p'//achar(10)//'use unread, only: x'//achar(10)//'implicit none'//achar(10)// &
+            'y = x'//achar(10)//'end program p'//achar(10)
+        call finish_file()
+        call check(messages, missing, is_complete)
+        if (unread%n == 1 .and. size(messages) == 1) then
+            if (index(unread%items(1)%s, 'unread.F90: not_here.h') > 0 .and. messages(1)%line == 4) return
+        end if
+        failures = failures + 1
+        print '(a)', 'a file that the preprocessor rejects'
+        if (unread%n > 0) print '(a)', unread%items(1)%s
+    end subroutine test_unread_file
+
     subroutine test_open_file()
         !! The text of an editor counts, not the one on disk, with macros and fixed form too.
         character(len=*), parameter :: names(2) = [character(len=5) :: 'e.F90', 'e.F']
@@ -135,7 +159,7 @@ contains
             options%input%open_file = files%items(1)%s
             options%input%open_text = '      SUBROUTINE S(X)'//newline//'#define KIND_OF_X INTEGER'//newline// &
                 '      KIND_OF_X, INTENT(IN) :: X'//newline//'      X = 1'//newline//'      END'
-            call check_files(files, options, messages, missing, is_complete, status)
+            call check_files(files, options, messages, missing, unread, is_complete, status)
             if (status%ok() .and. size(messages) == 1) then
                 if (messages(1)%line == 4 .and. messages(1)%column == 7 .and. messages(1)%file == files%items(1)%s .and. &
                     messages(1)%source == '      X = 1') cycle
