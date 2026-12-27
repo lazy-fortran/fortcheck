@@ -117,10 +117,11 @@ contains
     end subroutine test_missing
 
     subroutine test_unread_file()
-        !! A missing file for the preprocessor does not keep the others from being checked.
+        !! A missing file for the preprocessor does not keep the others from being checked, nor a second module of the same name.
         type(message_t), allocatable :: messages(:)
         type(string_list_t) :: missing
         logical :: is_complete
+        integer :: i
 
         files = string_list_t()
         name = folder//'/unread.F90'
@@ -130,13 +131,21 @@ contains
         text = 'program p'//achar(10)//'use unread, only: x'//achar(10)//'implicit none'//achar(10)// &
             'y = x'//achar(10)//'end program p'//achar(10)
         call finish_file()
+        do i = 1, 2
+            name = folder//'/twin'//str(i)//'.f90'
+            text = 'module twin'//achar(10)//'end module twin'//achar(10)
+            call finish_file()
+        end do
         call check(messages, missing, is_complete)
-        if (unread%n == 1 .and. size(messages) == 1) then
-            if (index(unread%items(1)%s, 'unread.F90: not_here.h') > 0 .and. messages(1)%line == 4) return
+        if (unread%n == 2 .and. size(messages) == 1) then
+            if (index(unread%items(1)%s, 'unread.F90: not_here.h') > 0 .and. messages(1)%line == 4 .and. &
+                index(unread%items(2)%s, 'twin2.f90: twin stands in ') > 0) return
         end if
         failures = failures + 1
-        print '(a)', 'a file that the preprocessor rejects'
-        if (unread%n > 0) print '(a)', unread%items(1)%s
+        print '(a)', 'files that are left out'
+        do i = 1, unread%n
+            print '(a)', unread%items(i)%s
+        end do
     end subroutine test_unread_file
 
     subroutine test_open_file()
