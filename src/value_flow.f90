@@ -177,7 +177,7 @@ contains
     call prepare(body, symbol(s)%inner)
     if (internal > 0) call find_shared(internal)
     own_count = count
-    if (is_followed) call add_outside(body)
+    if (is_followed) call add_outside(body, symbol(s)%kind == s_program)
     if (is_followed .and. count > 0) then
       call find_pointers()
       allocate (state(room()), leaving(room()*level_limit), repeating(room()*level_limit))
@@ -247,8 +247,9 @@ contains
     end do
   end subroutine add_variables
 
-  recursive subroutine add_outside(n)                ! variables of modules and the host that are used in n
+  recursive subroutine add_outside(n, is_program)    ! variables of modules and the host that are used in n
     integer, intent(in) :: n
+    logical, intent(in) :: is_program                ! nothing was done before, so that nothing is allocated yet
     integer :: child, s
     child = node(n)%child
     do while (child > 0)
@@ -260,10 +261,12 @@ contains
             is_shared(count) = .not. scope(symbol(s)%scope)%is_block           ! the index of an implied loop
             is_named(count) = is_named(count) .or. is_aliased(s)
             call set_unknown(count, start(count))
+            if (is_program .and. .not. is_named(count) .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer) .and. &
+                symbol(s)%start == 0 .and. symbol(s)%corank == 0) start(count) = value_unknown + is_absent
           end if
         end if
       end if
-      call add_outside(child)
+      call add_outside(child, is_program)
       child = node(child)%next
     end do
   end subroutine add_outside

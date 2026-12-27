@@ -21,8 +21,6 @@ Data races of OpenMP are reported: a shared variable that every thread of a para
 `atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
 the loop variable or on the variable itself, such as `if (i == 1)`, is not reported, nor is a race between a write and a read. Fixed form, `target` and
 `do concurrent` are open.
-`fo lint` still runs its first version today, from the old FortFront
-([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 
 ```
 $ fortcheck p.f90 m.f90
@@ -62,7 +60,8 @@ subroutine take(from, first, part)
 every way that leads to it.
 
 With `--strict`, every place is reported that is not proven to be right: indices, substrings, memory, contracts, values that are given on some ways only, and
-procedures with `goto` or `entry`. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
+procedures with `goto` or `entry`. Pointers, parallel regions and calls to C are reported too, unless the file has a line such as
+`!$fo unsafe(pointer): the list is freed in close_list`. The other kinds are `omp` and `ffi`. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
 value, values that other procedures have to give, overflow, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
 
 [Safe Fortran](https://github.com/lazy-fortran/standard/blob/main/docs/safe-fortran.md) defines rules, levels and contracts, [PLAN.md](PLAN.md) the order of work and the
