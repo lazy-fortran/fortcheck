@@ -1,0 +1,114 @@
+Each case has files behind +++ and the messages behind =>, FILE:LINE:COLUMN: REASON. The files are given in this order.
+--- mistakes in several files at once
++++ p.f90
+program p
+  use shapes, only: point, area
+  implicit none
+  type(point) :: a
+  include 'n.inc'
+  real :: r
+  a = point(1.0, 2.0)
+  r = area(a) + missing
+  if (r) then
+    r = 'text'
+  end if
+  do i = 1, 3
+    missing = i
+  end do
+  r = (1 + 2
+  print *, r, bad
+end program p
++++ m.f90
+module shapes
+  implicit none
+  type :: point
+    real :: x, y
+  end type point
+  integer, allocatable :: bad = 3
+contains
+  function area(p) result(r)
+    type(point), intent(in) :: p
+    real :: r
+    r = p%x*p%z
+    p%x = 2
+  end function area
+end module shapes
++++ n.inc
+  integer :: n, n
+=> p.f90:8:17: not declared: missing
+=> p.f90:9:7: needs a logical value
+=> p.f90:10:5: the types do not fit together
+=> p.f90:12:6: not declared: i
+=> p.f90:15:7: does not fit from here
+=> p.f90:16:15: not declared: bad
+=> m.f90:6:27: an allocatable variable cannot start with a value
+=> m.f90:11:15: no component of this type: z
+=> m.f90:12:6: cannot be changed
+=> n.inc:1:17: declared twice: n
+--- a name from a lost declaration is no further mistake
++++ a.f90
+module m
+  implicit none
+contains
+  pure integer function f(next, k)
+    integeq, intent(in) :: next
+    integer, intent(in) :: k
+    f = next + k
+  end function f
+  subroutine s(x)
+    integer, intent(out) :: x
+    x = f(1, 2) + y
+  end subroutine s
+end module m
+=> a.f90:5:12: does not fit from here
+=> a.f90:11:19: not declared: y
+--- a construct with a mistake in its first statement keeps its body
++++ a.f90
+program p
+  implicit none
+  integer :: i, k(3)
+  k = 0
+  do i = 1, 3
+    if (k(i, 1) == 2) then
+      k(i) = 'a'
+    else if (i) then
+      k(i) = 1
+    end if
+  end do
+end program p
+=> a.f90:6:10: wrong number of indices
+=> a.f90:7:7: the types do not fit together
+=> a.f90:8:14: needs a logical value
+--- one message for a missing end
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine s(x)
+    integer, intent(inout) :: x
+    if (x > 1) then
+      x = 2
+  end subroutine s
+  subroutine t(x)
+    integer, intent(inout) :: x
+    x = 2
+  end subroutine t
+end module m
+=> a.f90:8:3: this statement is not possible here
+... more
+--- fixed form, with the place in the file
++++ a.f
+      PROGRAM P
+      IMPLICIT NONE
+      INTEGER I
+C     a comment
+      DO 10 I = 1, 3
+        PRINT *, I, J
+   10 CONTINUE
+      END
+=> a.f:6:21: not declared: J
+--- a program without a mistake
++++ a.f90
+program p
+  print *, 'yes'
+end program p
