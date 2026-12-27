@@ -230,8 +230,28 @@ contains
             if (text(first:first + length - 1) == mistake%text(:length)) return
         end if
         mistake%message%column = 0
-        if (length > 0) mistake%message%column = index(text, mistake%text(:length))
+        if (length > 0) mistake%message%column = index_without_blanks(text, mistake%text(:length))
     end subroutine find_source
+
+    pure integer function index_without_blanks(text, part) result(first)
+        !! Fixed form can have blanks anywhere, and the front end reads it without them.
+        character(len=*), intent(in) :: text, part
+        integer :: at, k
+
+        do first = 1, len(text)
+            if (text(first:first) == ' ') cycle
+            at = first
+            do k = 1, len(part)
+                if (part(k:k) == ' ') cycle
+                at = at + verify(text(at:)//'!', ' ') - 1
+                if (at > len(text)) exit
+                if (text(at:at) /= part(k:k)) exit
+                at = at + 1
+            end do
+            if (k > len(part)) return
+        end do
+        first = 0
+    end function index_without_blanks
 
     subroutine sort_messages(files, messages)
         !! In the order of the files, then by line and column.

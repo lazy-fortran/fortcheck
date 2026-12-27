@@ -112,3 +112,22 @@ C     a comment
 program p
   print *, 'yes'
 end program p
+--- fixed form, and free form in a file with the ending of fixed form
++++ old.f
+C     a comment
+      SUBROUTINE OLD(X)
+      COMPLEX X
+      X = 1 +
+     1 Y
+      IF (X) X = 2
+      END
+=> old.f:6:11: needs a logical value
+=> new.f:5:5: cannot be changed
++++ new.f
+module new
+contains
+  subroutine s(x)
+    integer, intent(in) :: x
+    x = 1
+  end subroutine s
+end module new

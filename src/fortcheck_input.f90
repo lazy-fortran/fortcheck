@@ -13,7 +13,7 @@ module fortcheck_input
     use names, only: enter_text, open_names
     implicit none
     private
-    public :: input_options_t, join_files
+    public :: input_options_t, is_fixed_form, join_files
 
     type :: input_options_t
         character(len=:), allocatable :: language       !! such as 2018 or gnu. 2023 if not given
@@ -132,7 +132,7 @@ contains
             call preprocess(name, options, text, status)
             if (.not. status%ok()) return
         end if
-        if (is_fixed(name)) then
+        if (is_fixed_form(name, text)) then
             call to_buffer(text, free)
             call make_free_form(free)
             text = to_text(free)
@@ -140,12 +140,37 @@ contains
         text = replace_includes(name, options, text, 1)
     end subroutine read_source
 
-    pure logical function is_fixed(name)
-        character(len=*), intent(in) :: name
+    pure logical function is_fixed_form(name, text)
+        !! The ending of the name decides, as for the compilers. A project can
+        !! declare free form for such files too, which a letter in front of
+        !! column 6 shows, except where it may start a comment.
+        character(len=*), intent(in) :: name, text
+        character(len=*), parameter :: letters = 'abefghijklmnopqrstuvwxyzABEFGHIJKLMNOPQRSTUVWXYZ'
         character(len=:), allocatable :: ending
-        ending = to_lower(name(index(name, '.', back=.true.) + 1:))
-        is_fixed = ending == 'f' .or. ending == 'for' .or. ending == 'ftn' .or. ending == 'f77'
-    end function is_fixed
+        integer :: start, finish
+
+        ending = to_lower(trim(name(index(name, '.', back=.true.) + 1:)))
+        is_fixed_form = ending == 'f' .or. ending == 'for' .or. ending == 'ftn' .or. ending == 'f77'
+        start = 1
+        do while (is_fixed_form .and. start <= len(text))
+            finish = index(text(start:), newline)
+            finish = merge(start + finish - 2, len(text), finish > 0)
+            is_fixed_form = .not. starts_early(text(start:finish))
+            start = finish + 2
+        end do
+
+    contains
+
+        pure logical function starts_early(line)
+            character(len=*), intent(in) :: line
+            integer :: first
+            first = verify(line, ' ')
+            starts_early = .false.
+            if (first > 0 .and. first < 6) starts_early = index(letters, line(first:first)) > 0
+            if (first > 1 .and. first < 6) starts_early = starts_early .or. scan(line(first:first), 'cCdD') > 0
+        end function starts_early
+
+    end function is_fixed_form
 
     pure logical function has_directive(text)
         character(len=*), intent(in) :: text
