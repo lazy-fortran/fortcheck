@@ -4,7 +4,8 @@ Finds errors in Fortran programs before they run: memory, indices, aliasing, dat
 [FortFront](https://github.com/lazy-fortran/fortfront), works with every compiler, and is used through [fo](https://github.com/lazy-fortran/fo) as `fo lint` and `fo check`.
 
 **State:** the rules of the language are checked, for files that belong together and with all mistakes in one run. In a program without such mistakes, variables without a
-value and memory, pointers and optional arguments that are not there are found, if the use is wrong on every way that leads to it. Indices, contracts and data races are planned.
+value and memory, pointers and optional arguments that are not there are found, if the use is wrong on every way that leads to it. Indices are found that are outside the
+bounds each time they are reached, or in the first or last round of a loop. Contracts and data races are planned.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 
@@ -20,11 +21,15 @@ $ fortcheck q.f90
 q.f90:12:9: error: not allocated here: work
   12 |         work(1) = 0
      |         ^
+$ fortcheck s.f90
+s.f90:13:7: error: above the upper bound in the last round of a loop: i
+  13 |     a(i + 1) = a(i)
+     |       ^
 ```
 
 The order of the files does not matter. `-I FOLDER` names folders of included files, `-D MACRO` macros for the preprocessor, `--language gnu` one of the
 [languages of FortFront](https://github.com/lazy-fortran/fortfront#readme). Names from a module that is in none of the files are not checked, and the output names the module.
-126 files with 107,000 lines take 0.22 s.
+1,097 files with 427,000 lines take 1.8 s.
 
 A program calls `check_files` of the module `fortcheck`. The front end ends at the first mistake, so `check_files` starts the program itself again with the arguments that
 `run_worker` of `fortcheck_worker` takes, each time without the statement at fault.

@@ -7,7 +7,7 @@ module value_flow
   use names, only: enter_text
   use messages, only: note
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_named, e_implied_do, e_images, e_alternate, e_empty, &
-                  e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_typed
+                  e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_typed, e_choice
   use expressions, only: operator_at, w_not, op_and, op_or
   use rule_numbers, only: r_module, r_submodule, r_main_program, r_function_subprogram, r_subroutine_subprogram, &
                           r_separate_module_subprogram, r_module_subprogram_part, r_internal_subprogram_part, r_execution_part, &
@@ -24,15 +24,21 @@ module value_flow
                           r_close_stmt, r_inquire_stmt, r_backspace_stmt, r_endfile_stmt, r_rewind_stmt, r_flush_stmt, &
                           r_wait_stmt, r_input_item, r_output_item, r_io_unit, r_type_declaration_stmt, r_specification_part, &
                           r_change_team_construct, r_include_stmt
-  use symbols, only: symbol, symbols_used, types, entry, scope, s_variable, s_program, s_unknown, s_type, s_component, s_parameter, intent_in, intent_out, &
+  use symbols, only: symbol, symbols_used, types, entry, scope, s_variable, s_program, s_unknown, s_type, s_component, s_parameter, &
+                     intent_in, intent_out, &
                      b_derived, b_character, b_any, b_unknown, b_nothing, b_procedure, is_procedure_kind, l_deferred
   use intrinsics, only: intrinsic, c_inquiry, x_nothing, i_allocated, i_associated, i_present, i_move_alloc, i_size, i_shape, &
                         i_lbound, i_ubound, i_len, i_transfer, i_null, i_trim, i_repeat
   use references, only: interface_of, dummy_number, n_kind, n_len
   use array_sizes, only: is_control
-  use constant_values, only: find_value
   use transfers, only: is_given
   use statements_meaning, only: child_of_kind
+  use linear_forms, only: form_record, open_forms
+  use flow_state, only: number, variable_limit, count, own_count, variable, forms_of, state, room, silent, is_dead, kill, &
+                        get_state, set_state, join, join_at, add_from, form_place, facts_place
+  use index_flow, only: find_bounds, is_aliased, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, &
+                        form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, &
+                        learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds
   implicit none
   private
   public :: find_value_mistakes
@@ -45,25 +51,19 @@ module value_flow
 
   integer :: w_volatile, w_asynchronous, w_mold, w_stat, w_errmsg, w_iomsg, w_unit, w_ieee_value
 
-  integer, allocatable :: number(:)                  ! of a symbol among the variables of the procedure, 0: not followed
   logical, allocatable :: needs_value(:)             ! an argument whose value is used in every call
   logical, allocatable :: is_open(:)                 ! names that also stand in lines for OpenMP
   integer :: opened
 
-  integer :: count                                   ! of variables
-  integer, parameter :: variable_limit = 5000
-  integer :: variable(variable_limit)                ! symbol
   integer :: start(variable_limit)                   ! state at the beginning
   logical :: is_shared(variable_limit)               ! with procedures in this one
   logical :: is_named(variable_limit)                ! in namelist, common, equivalence and so on, which also give it values
-  integer, allocatable :: state(:)                   ! of each variable. Behind them: 1 if the statement can be reached
   logical :: is_followed                             ! nothing jumps in this procedure
   integer :: depth                                   ! of a statement in constructs
   logical :: has_subroutine_call                     ! that perhaps does not return
   logical :: is_masked                               ! in where: only some elements get a value
   integer :: branches                                ! around the statement: it is perhaps not reached
   logical :: can_be_left                             ! nor if the procedure ends or a loop is left before it
-  integer :: silent                                  ! > 0: nothing is reported, for example because a loop is followed again
   integer :: result, result_state                    ! number of the variable for the result, and what returns have left there
 
   ! The constructs around the statement
@@ -71,6 +71,7 @@ module value_flow
   integer :: level
   integer :: construct_name(level_limit)
   logical :: is_loop(level_limit)
+  logical :: is_counted_loop(level_limit)
   integer, allocatable :: leaving(:), repeating(:)   ! states at exit and cycle, one behind the other for each construct
 
 contains
@@ -92,6 +93,7 @@ contains
       number(i) = 0
       needs_value(i) = .false.
     end do
+    call find_bounds()
     opened = 0
     do i = 1, size(open_names)
       opened = max(opened, open_names(i))
@@ -166,14 +168,24 @@ contains
     call prepare(child_of_kind(n, r_specification_part), symbol(s)%inner)
     call prepare(body, symbol(s)%inner)
     if (internal > 0) call find_shared(internal)
+    own_count = count
+    if (is_followed) call add_outside(body)
     if (is_followed .and. count > 0) then
-      allocate (state(count + 1), leaving((count + 1)*level_limit), repeating((count + 1)*level_limit))
+      allocate (state(room()), leaving(room()*level_limit), repeating(room()*level_limit))
+      do i = 1, room()
+        state(i) = 0
+      end do
       do i = 1, count
         state(i) = start(i)
+        call open_forms_of(i, is_named(i))
       end do
       state(count + 1) = 1
+      call open_forms()
+      call start_forms(1, count)
       level = 0
+      rounds = 0
       branches = 0
+      conditions = 0
       can_be_left = .false.
       result_state = 0
       has_subroutine_call = .false.
@@ -211,6 +223,27 @@ contains
       e = entry(e)%next
     end do
   end subroutine add_variables
+
+  recursive subroutine add_outside(n)                ! variables of modules and the host that are used in n
+    integer, intent(in) :: n
+    integer :: child, s
+    child = node(n)%child
+    do while (child > 0)
+      s = node(child)%symbol
+      if (node(child)%kind == e_name .and. s > 0) then
+        if (symbol(s)%kind == s_variable .and. .not. symbol(s)%is_procedure .and. number(s) == 0) then
+          call add_variable(s)
+          if (number(s) > 0) then
+            is_shared(count) = .not. scope(symbol(s)%scope)%is_block           ! the index of an implied loop
+            is_named(count) = is_named(count) .or. is_aliased(s)
+            call set_unknown(count, start(count))
+          end if
+        end if
+      end if
+      call add_outside(child)
+      child = node(child)%next
+    end do
+  end subroutine add_outside
 
   subroutine add_variable(s)
     integer, intent(in) :: s
@@ -405,66 +438,11 @@ contains
 
   ! ------ States
 
-  function is_dead() result(answer)                  ! nothing leads here
-    logical :: answer
-    answer = state(count + 1) == 0
-  end function is_dead
-
-  subroutine kill()
-    integer :: i
-    do i = 1, count + 1
-      state(i) = 0
-    end do
-  end subroutine kill
-
-  subroutine get_state(copy)
-    integer, allocatable, intent(out) :: copy(:)
-    integer :: i
-    allocate (copy(count + 1))
-    do i = 1, count + 1
-      copy(i) = state(i)
-    end do
-  end subroutine get_state
-
-  subroutine set_state(copy)
-    integer, intent(in) :: copy(:)
-    integer :: i
-    do i = 1, count + 1
-      state(i) = copy(i)
-    end do
-  end subroutine set_state
-
-  subroutine join(copy)                              ! copy: also what the state has
-    integer, intent(inout) :: copy(:)
-    integer :: i
-    do i = 1, count + 1
-      copy(i) = ior(copy(i), state(i))
-    end do
-  end subroutine join
-
-  subroutine join_at(copies, place)                  ! the same for the states of a construct
-    integer, intent(inout) :: copies(:)
-    integer, intent(in) :: place
-    integer :: i, first
-    first = (place - 1)*(count + 1)
-    do i = 1, count + 1
-      copies(first + i) = ior(copies(first + i), state(i))
-    end do
-  end subroutine join_at
-
-  subroutine add_from(copies, place)                 ! to the state
-    integer, intent(in) :: copies(:)
-    integer, intent(in) :: place
-    integer :: i, first
-    first = (place - 1)*(count + 1)
-    do i = 1, count + 1
-      state(i) = ior(state(i), copies(first + i))
-    end do
-  end subroutine add_from
-
   subroutine set_value(k, bits)
     integer, intent(in) :: k, bits
-    if (.not. is_dead()) state(k) = iand(state(k), place_bits) + bits
+    if (is_dead()) return
+    state(k) = iand(state(k), place_bits) + bits
+    if (is_counted(k)) call forget_forms(k)
   end subroutine set_value
 
   subroutine set_place(k, bits)
@@ -474,7 +452,9 @@ contains
 
   subroutine forget(k)
     integer, intent(in) :: k
-    if (.not. is_dead()) call set_unknown(k, state(k))
+    if (is_dead()) return
+    call set_unknown(k, state(k))
+    call forget_forms(k)
   end subroutine forget
 
   subroutine forget_shared()                         ! a call can change them
@@ -518,12 +498,13 @@ contains
     integer :: name, i
     level = level + 1
     is_loop(level) = loop
+    is_counted_loop(level) = .false.
     name = child_of_kind(first, 0)
     construct_name(level) = 0
     if (name > 0) then
       if (node(name)%token == node(first)%token) construct_name(level) = token(node(name)%token)%value
     end if
-    do i = (level - 1)*(count + 1) + 1, level*(count + 1)
+    do i = (level - 1)*room() + 1, level*room()
       leaving(i) = 0
       repeating(i) = 0
     end do
@@ -531,7 +512,7 @@ contains
 
   subroutine clear_construct()                       ! before a loop is followed again
     integer :: i
-    do i = (level - 1)*(count + 1) + 1, level*(count + 1)
+    do i = (level - 1)*room() + 1, level*room()
       leaving(i) = 0
       repeating(i) = 0
     end do
@@ -560,12 +541,18 @@ contains
       else
         call join_at(repeating, i)
       end if
+      if (is_loop(i)) then
+        call leave_rounds(i)
+      else
+        call leave_rounds(0)
+      end if
     end if
     call kill()
   end subroutine leave_construct
 
   subroutine leave_procedure()
     can_be_left = .true.
+    call leave_rounds(0)
     if (result > 0) result_state = ior(result_state, state(result))
     call kill()
   end subroutine leave_procedure
@@ -623,6 +610,7 @@ contains
       call leave_construct(n)
     case (r_stop_stmt, r_error_stop_stmt)
       call read_parts(n)
+      call leave_rounds(0)
       call kill()
     case (r_return_stmt)
       call leave_procedure()
@@ -634,17 +622,28 @@ contains
   recursive subroutine follow_unsure(n)              ! a statement or block that is perhaps not reached
     integer, intent(in) :: n
     branches = branches + 1
+    conditions = conditions + 1
     call follow(n)
+    conditions = conditions - 1
     branches = branches - 1
   end subroutine follow_unsure
+
+  recursive subroutine follow_if_true(n, condition)
+    integer, intent(in) :: n, condition
+    logical :: is_certain
+    is_certain = is_impossible(condition, .false.)
+    call refine(condition, .true.)
+    if (is_certain) conditions = conditions - 1
+    call follow_unsure(n)
+    if (is_certain) conditions = conditions + 1
+  end subroutine follow_if_true
 
   recursive subroutine follow_if(n)
     integer, intent(in) :: n
     integer, allocatable :: before(:)
     call read_value(node(n)%child)
     call get_state(before)
-    call refine(node(n)%child, .true.)
-    call follow_unsure(node(node(n)%child)%next)
+    call follow_if_true(node(node(n)%child)%next, node(n)%child)
     call finish_branch(before, node(n)%child)
   end subroutine follow_if
 
@@ -673,9 +672,8 @@ contains
         if (node(condition)%kind == 0) condition = node(condition)%next
         if (.not. is_dead()) call read_value(condition)
         call get_state(before)
-        call refine(condition, .true.)
         n = node(n)%next
-        call follow_unsure(n)
+        call follow_if_true(n, condition)
         call join(after)
         call set_state(before)
         call refine(condition, .false.)
@@ -698,12 +696,19 @@ contains
 
   recursive subroutine follow_choices(n)             ! select case, select type, select rank
     integer, intent(in) :: n
-    integer :: child, selector
+    integer :: child, selector, value, choice
     integer, allocatable :: before(:), after(:)
-    logical :: has_default
+    logical :: has_default, can_be
     child = node(n)%child
+    value = 0
+    choice = 0
     if (node(n)%kind == r_case_construct) then
       call read_parts(child)
+      value = node(child)%child
+      do while (value > 0)                           ! behind the name of the construct
+        if (node(value)%kind >= e_name) exit
+        value = node(value)%next
+      end do
     else
       selector = child_of_kind(child, r_selector)
       selector = node(selector)%child
@@ -722,10 +727,14 @@ contains
       select case (node(child)%kind)
       case (r_case_stmt)
         if (node(node(child)%child)%child == 0) has_default = .true.
+        choice = child
       case (r_type_guard_stmt, r_select_rank_case_stmt)
         if (node(child)%child == 0) has_default = .true.
       case (r_block)
         call set_state(before)
+        can_be = .true.
+        if (value > 0 .and. choice > 0) call learn_case(value, choice, can_be)
+        if (.not. can_be) call kill()
         call follow_unsure(child)
         call join(after)
       end select
@@ -768,26 +777,39 @@ contains
       call read_value(bound)
       bound = node(bound)%next
     end do
+    is_counted_loop(level) = .true.
+    call open_counted(name, level)
     call give_value(name, .false.)
-    if (has_round(name)) then
+    if (has_round(name) .or. has_certain_round()) then
+      call start_round(variable_at(name))
       call repeat_loop(first, 0)
-    else
+    else if (.not. has_no_round()) then
       call get_state(before)
+      call start_round(variable_at(name))
       branches = branches + 1
       call repeat_loop(first, 0)
       branches = branches - 1
       call join(before)
       call set_state(before)
     end if
+    call close_round(variable_at(name))
   end subroutine follow_counted
+
+  subroutine open_counted(name, place)               ! in front of = with the bounds behind it
+    integer, intent(in) :: name, place
+    integer :: first, last
+    first = node(name)%next
+    last = node(first)%next
+    call open_round(first, last, node(last)%next, place)
+  end subroutine open_counted
 
   function has_round(name) result(answer)            ! the statements in the loop are reached at least once
     integer, intent(in) :: name
     logical :: answer
     integer(int64) :: first, last
     logical :: is_known, both
-    call find_value(node(name)%next, first, is_known)
-    call find_value(node(node(name)%next)%next, last, both)
+    call find_constant(node(name)%next, first, is_known)
+    call find_constant(node(node(name)%next)%next, last, both)
     answer = is_known .and. both .and. first <= last .and. node(node(node(name)%next)%next)%next == 0
   end function has_round
 
@@ -797,18 +819,19 @@ contains
     integer, allocatable :: before(:), old(:)
     logical :: is_same
     integer :: i
+    if (is_dead()) return
     call get_state(before)
     is_same = .false.
     silent = silent + 1
     do while (.not. is_same)
       call follow_round(first, condition)
-      allocate (old(count + 1))
-      do i = 1, count + 1
+      allocate (old(room()))
+      do i = 1, room()
         old(i) = before(i)
       end do
       call join(before)
       is_same = .true.
-      do i = 1, count + 1
+      do i = 1, room()
         if (old(i) /= before(i)) is_same = .false.
       end do
       deallocate (old)
@@ -827,35 +850,89 @@ contains
       call refine(condition, .true.)
       branches = branches + 1
     end if
+    if (is_open_loop()) conditions = conditions + 1
     call follow_list(first)
+    if (is_open_loop()) conditions = conditions - 1
     if (condition > 0) branches = branches - 1
     call add_from(repeating, level)
   end subroutine follow_round
 
+  function is_open_loop() result(answer)        ! a loop without a count: later rounds are perhaps not reached
+    logical :: answer
+    answer = .not. is_counted_loop(level)
+  end function is_open_loop
+
   recursive subroutine follow_concurrent(header, first)          ! perhaps no round at all
     integer, intent(in) :: header, first
-    integer :: child, bound
+    integer :: child, limit, last, opened_rounds, mask
     integer, allocatable :: before(:)
+    call get_state(before)
+    opened_rounds = 0
+    mask = 0
     child = node(header)%child
     do while (child > 0)
       if (node(child)%kind == r_concurrent_control) then
-        bound = node(node(child)%child)%next
-        do while (bound > 0)
-          call read_parts(bound)
-          bound = node(bound)%next
+        limit = node(node(child)%child)%next
+        do while (limit > 0)
+          call read_parts(limit)
+          limit = node(limit)%next
         end do
-      else if (node(child)%kind >= e_name) then
-        call read_value(child)
+        limit = node(node(child)%child)%next
+        last = node(limit)%next
+        opened_rounds = opened_rounds + 1
+        if (node(last)%next > 0) then
+          call open_round(node(limit)%child, node(last)%child, node(node(last)%next)%child, 0)
+        else
+          call open_round(node(limit)%child, node(last)%child, 0, 0)
+        end if
+        call forget_named(node(child)%token)
+        call start_round(index_in(first, token(node(child)%token)%value))
       end if
       child = node(child)%next
     end do
-    call get_state(before)
+    child = node(header)%child
+    do while (child > 0)
+      if (node(child)%kind >= e_name) then
+        call read_value(child)
+        call refine(child, .true.)
+        mask = child
+      end if
+      child = node(child)%next
+    end do
     branches = branches + 1
+    if (mask > 0) conditions = conditions + 1
     call follow_list(first)
+    if (mask > 0) conditions = conditions - 1
     branches = branches - 1
+    do while (opened_rounds > 0)
+      call close_round(0)
+      opened_rounds = opened_rounds - 1
+    end do
     call join(before)
     call set_state(before)
   end subroutine follow_concurrent
+
+  recursive function index_in(first, name) result(k) ! the index of the loop is a variable of its own. 0: not used
+    integer, intent(in) :: first, name
+    integer :: k, n
+    k = 0
+    n = first
+    do while (n > 0 .and. k == 0)
+      if (node(n)%kind == e_name .and. node(n)%symbol > 0) then
+        if (token(node(n)%token)%value == name .and. scope(symbol(node(n)%symbol)%scope)%is_block) k = number(node(n)%symbol)
+      end if
+      if (k == 0) k = index_in(node(n)%child, name)
+      n = node(n)%next
+    end do
+  end function index_in
+
+  subroutine forget_named(t)                         ! the index in the header has the name of a variable
+    integer, intent(in) :: t
+    integer :: i
+    do i = 1, count
+      if (symbol(variable(i))%name == token(t)%value) call forget_forms(i)
+    end do
+  end subroutine forget_named
 
   recursive subroutine follow_where(n)
     integer, intent(in) :: n
@@ -901,6 +978,7 @@ contains
       return
     end if
     call read_indices(n)
+    call check_indices(n)
     call check_place(root, number(node(root)%symbol))
     call set_value(number(node(root)%symbol), value_unknown)
   end subroutine read_selector
@@ -912,7 +990,11 @@ contains
     if (node(n)%symbol > 0) e = scope(node(n)%symbol)%first
     do while (e > 0)
       k = number(entry(e)%symbol)
-      if (k > 0) state(k) = start(k)
+      if (k > 0) then
+        state(k) = start(k)
+        state(form_place(k)) = 0
+        call start_forms(k, k)
+      end if
       e = entry(e)%next
     end do
     k = node(node(n)%child)%next
@@ -931,7 +1013,7 @@ contains
     integer(int64) :: value
     logical :: is_known
     if (is_dead()) return
-    call find_value(n, value, is_known)
+    call find_constant(n, value, is_known)
     if (is_known) then                               ! if (.false.)
       if ((value /= 0) .neqv. truth) call kill()
       return
@@ -946,6 +1028,10 @@ contains
       if ((op == op_and .and. truth) .or. (op == op_or .and. .not. truth)) then
         call refine(node(n)%child, truth)
         call refine(node(node(n)%child)%next, truth)
+      else if (is_impossible(n, truth)) then
+        call kill()
+      else
+        call learn(n, truth)
       end if
     case (e_intrinsic)
       call refine_place(n, truth)
@@ -1015,7 +1101,17 @@ contains
     case (e_implied_do)
       call read_implied_do(n)
     case (e_typed, e_alternate)
+    case (e_choice)
+      call read_choice(n)
+    case (e_element, e_substring)
+      call check_indices(n)
+      child = node(n)%child
+      do while (child > 0)
+        if (node(child)%kind >= e_name) call read_value(child)
+        child = node(child)%next
+      end do
     case (e_part)
+      call check_indices(n)
       if (has_elements(n)) then
         call read_unsure(node(n)%child)
       else if (root_of(n) > 0) then
@@ -1026,7 +1122,7 @@ contains
       call read_value(node(n)%child)
       child = node(node(n)%child)%next
       if (operator_at(node(n)%token) == op_and .or. operator_at(node(n)%token) == op_or) then
-        call read_unsure(child)
+        call read_second(node(n)%child, child, operator_at(node(n)%token) == op_and)
       else
         call read_value(child)
       end if
@@ -1073,7 +1169,7 @@ contains
       if (node(child)%kind == e_empty) then
         if (child /= node(n)%last) answer = .false.
       else
-        call find_value(child, value, is_known)
+        call find_constant(child, value, is_known)
         answer = answer .and. is_known
       end if
       child = node(child)%next
@@ -1083,9 +1179,62 @@ contains
   recursive subroutine read_unsure(n)
     integer, intent(in) :: n
     branches = branches + 1
+    conditions = conditions + 1
     call read_value(n)
+    conditions = conditions - 1
     branches = branches - 1
   end subroutine read_unsure
+
+  ! The part b of a .and. b, or of a .or. b, is perhaps only read if a has the value truth
+  recursive subroutine read_second(a, b, truth)
+    integer, intent(in) :: a, b
+    logical, intent(in) :: truth
+    integer, allocatable :: before(:)
+    call get_state(before)
+    if (is_impossible(a, truth)) then
+      call kill()
+    else
+      call refine_numbers(a, truth)
+    end if
+    call read_unsure(b)
+    call join(before)
+    call set_state(before)
+  end subroutine read_second
+
+  recursive subroutine refine_numbers(n, truth)      ! only from comparisons
+    integer, intent(in) :: n
+    logical, intent(in) :: truth
+    integer :: op
+    if (node(n)%kind == e_parentheses) then
+      call refine_numbers(node(n)%child, truth)
+    else if (node(n)%kind == e_binary) then
+      op = operator_at(node(n)%token)
+      if ((op == op_and .and. truth) .or. (op == op_or .and. .not. truth)) then
+        call refine_numbers(node(n)%child, truth)
+        call refine_numbers(node(node(n)%child)%next, truth)
+      else
+        call learn(n, truth)
+      end if
+    end if
+  end subroutine refine_numbers
+
+  recursive subroutine read_choice(n)                ! ( a ? b : c )
+    integer, intent(in) :: n
+    integer :: a, b
+    integer, allocatable :: before(:), after(:)
+    a = node(n)%child
+    b = node(a)%next
+    call read_value(a)
+    call get_state(before)
+    call refine(a, .true.)
+    if (.not. is_dead()) call read_unsure(b)
+    call get_state(after)
+    call set_state(before)
+    call refine(a, .false.)
+    if (.not. is_dead()) call read_unsure(node(b)%next)
+    call join(after)
+    call set_state(after)
+  end subroutine read_choice
 
   recursive subroutine read_components(first)        ! t(a): a need not be allocated if the component is allocatable too
     integer, intent(in) :: first
@@ -1103,11 +1252,39 @@ contains
     end do
   end subroutine read_components
 
+  function control_of(n) result(child)               ! the name in front of = in an implied loop
+    integer, intent(in) :: n
+    integer :: child
+    child = node(n)%child
+    do while (child > 0)
+      if (is_control(child)) exit
+      child = node(child)%next
+    end do
+  end function control_of
+
+  recursive subroutine open_implied(n)               ! its variable has values of the loop until close_implied
+    integer, intent(in) :: n
+    integer :: name
+    name = control_of(n)
+    if (name == 0) return
+    call open_counted(name, 0)
+    call forget_named(node(name)%token)
+    call start_round(variable_at(name))
+  end subroutine open_implied
+
+  subroutine close_implied(n)
+    integer, intent(in) :: n
+    if (control_of(n) == 0) return
+    call close_round(variable_at(control_of(n)))
+    call forget_named(node(control_of(n))%token)     ! in input and output it is the variable around the statement
+  end subroutine close_implied
+
   recursive subroutine read_implied_do(n)
     integer, intent(in) :: n
     integer :: child
     logical :: is_behind
     is_behind = .false.
+    call open_implied(n)
     child = node(n)%child
     do while (child > 0)
       if (is_control(child)) then
@@ -1115,10 +1292,13 @@ contains
       else if (is_behind) then
         call read_value(child)
       else if (node(child)%kind >= e_name) then
-        call read_unsure(child)
+        branches = branches + 1
+        call read_value(child)
+        branches = branches - 1
       end if
       child = node(child)%next
     end do
+    call close_implied(n)
   end subroutine read_implied_do
 
   recursive subroutine read_indices(n)               ! of a variable, but not its value
@@ -1163,17 +1343,21 @@ contains
         call read_value(n)
       else if (node(n)%kind /= e_name) then
         call read_indices(n)
+        call check_indices(n)
       end if
       return
     end if
     call read_indices(n)
+    call check_indices(n)
     k = number(node(root)%symbol)
-    if (can_allocate .and. root == n .and. symbol(node(n)%symbol)%is_allocatable) then
+    if (can_allocate .and. root == n .and. symbol(variable(k))%is_allocatable) then
       call set_place(k, is_there)
+      call forget_forms(k)
     else
       call check_place(root, k)
     end if
     if (is_dead()) return
+    if (is_counted(k)) call forget_forms(k)
     if (is_masked) then
       state(k) = ior(state(k), has_value)
     else if (iand(state(k), value_unknown) == 0) then
@@ -1238,6 +1422,7 @@ contains
       if (round == 1) call read_value(n)
     else if (round == 1) then
       call read_indices(n)
+      if (node(n)%kind == e_part) call check_indices(n)
     else
       call forget(number(node(root)%symbol))
     end if
@@ -1293,6 +1478,7 @@ contains
     is_free = root == n .and. (symbol(dummy)%is_allocatable .or. symbol(dummy)%is_pointer .or. symbol(dummy)%is_optional)
     if (round == 1) then
       call read_indices(n)
+      if (symbol(dummy)%rank == 0 .or. node(n)%kind == e_part) call check_indices(n)         ! else the first of several elements
       if (.not. is_free) call check_place(root, k)
       if (is_free .and. (symbol(dummy)%is_allocatable .or. symbol(dummy)%is_pointer)) return
       if (iand(state(k), place_bits) == is_absent) return
@@ -1357,9 +1543,10 @@ contains
 
   recursive subroutine move_memory(first)            ! move_alloc (from, to)
     integer, intent(in) :: first
-    integer :: a, from, to, moved, other
+    integer :: a, from, to, moved, moved_forms, other
     a = first
     moved = value_unknown + place_unknown
+    moved_forms = 0
     from = root_of(a)
     if (node(a)%kind == e_named .or. node(node(a)%next)%kind == e_named) then
       do while (a > 0)
@@ -1372,6 +1559,8 @@ contains
     if (from > 0) then
       if (from == a) then
         moved = state(number(node(a)%symbol))
+        moved_forms = state(form_place(number(node(a)%symbol)))
+        call forget_forms(number(node(a)%symbol))
         call set_place(number(node(a)%symbol), is_absent)
         call set_value(number(node(a)%symbol), without_value(node(a)%symbol))
       else
@@ -1382,6 +1571,7 @@ contains
     other = root_of(to)
     if (other == to .and. .not. is_dead()) then
       state(number(node(to)%symbol)) = moved
+      call copy_forms(number(node(to)%symbol), moved_forms)
     else if (other > 0) then
       call give_value(to, .false.)
     end if
@@ -1451,6 +1641,7 @@ contains
   subroutine follow_assignment(n)
     integer, intent(in) :: n
     integer :: a, b, procedure, round
+    type(form_record) :: value
     a = node(n)%child
     b = node(a)%next
     procedure = 0
@@ -1464,8 +1655,10 @@ contains
       return
     end if
     call read_value(b)
+    call form_of(b, value)
     call give_value(a, .not. is_masked .and. (node(b)%rank /= 0 .or. node(a)%rank == 0 .or. &
                                               types(node(b)%type)%base == b_unknown))
+    call keep_form(a, value)
   end subroutine follow_assignment
 
   function defined_dummy(procedure, place) result(s)
@@ -1494,15 +1687,17 @@ contains
       if (node(b)%kind == e_call) bits = place_unknown
     else
       call read_indices(b)
-      if (root == b .and. symbol(node(b)%symbol)%is_pointer) then
-        bits = iand(state(number(node(b)%symbol)), place_bits)
+      if (root == b .and. symbol(node(root)%symbol)%is_pointer) then
+        bits = iand(state(number(node(root)%symbol)), place_bits)
       else
         call check_place(root, number(node(root)%symbol))
         if (node(b)%kind == e_member .and. node(b)%symbol > 0) bits = place_unknown
       end if
       call set_value(number(node(root)%symbol), value_unknown)
     end if
+    call check_indices(b)
     call place_object(pointer, bits, value_unknown)
+    if (pointer == a .and. root_of(a) == a) call set_target(number(node(a)%symbol), b)
   end subroutine follow_pointer
 
   subroutine place_object(n, place, value)           ! n gets or loses its memory
@@ -1514,7 +1709,9 @@ contains
       return
     end if
     call read_indices(n)
+    call check_indices(n)
     if (root == n) then
+      call forget_forms(number(node(n)%symbol))
       call set_place(number(node(n)%symbol), place)
       call set_value(number(node(n)%symbol), value)
     else
@@ -1526,7 +1723,7 @@ contains
   subroutine follow_allocate(n)
     integer, intent(in) :: n
     integer :: child, object, value, given, size
-    logical :: has_status
+    logical :: has_status, was_absent
     given = 0
     has_status = .false.
     child = node(n)%child
@@ -1560,7 +1757,12 @@ contains
           end do
           object = node(object)%child
         end do
+        was_absent = .not. has_status
+        if (root_of(object) == object) was_absent = was_absent .or. &
+                                                    iand(state(number(node(object)%symbol)), place_bits) == is_absent
         call allocate_object(object, value, has_status)
+        if (root_of(object) == object .and. was_absent .and. node(node(child)%child)%kind /= e_images .and. &
+            node(child)%child /= object) call set_allocated(number(node(object)%symbol), node(child)%child)
       end if
       child = node(child)%next
     end do
@@ -1590,12 +1792,12 @@ contains
     answer = .false.
     if (node(n)%kind == e_section) then              ! 3:2
       if (.not. is_constant_section(n)) return
-      call find_value(node(n)%child, first, is_known)
-      call find_value(node(node(n)%child)%next, value, both)
+      call find_constant(node(n)%child, first, is_known)
+      call find_constant(node(node(n)%child)%next, value, both)
       answer = is_known .and. both .and. value < first .and. node(node(node(n)%child)%next)%next == 0
       return
     end if
-    call find_value(n, value, is_known)
+    call find_constant(n, value, is_known)
     answer = is_known .and. value <= 0
   end function is_zero
 
@@ -1732,6 +1934,7 @@ contains
       return
     end if
     is_behind = .false.
+    call open_implied(n)
     child = node(n)%child
     do while (child > 0)
       if (is_control(child)) then
@@ -1743,6 +1946,7 @@ contains
       end if
       child = node(child)%next
     end do
+    call close_implied(n)
   end subroutine give_item
 
 end module value_flow
