@@ -16,7 +16,7 @@ module parallel_regions
   implicit none
   private
   public :: open_regions, region_at, is_in_tree, is_protected, is_private, is_written_by_all, is_common_place, &
-            is_reached_by_all, is_kept, mark_changed
+            is_reached_by_all, is_kept, mark_changed, variable_of_loop
 
   integer, parameter :: w_parallel = 1, w_loop = 2, w_shield = 4, w_target = 8, w_end = 16
 

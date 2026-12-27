@@ -117,7 +117,7 @@ contains
         files = string_list_t()
         name = folder//'/missing.f90'
         text = 'program p'//achar(10)//'use not_here'//achar(10)//'use iso_fortran_env'//achar(10)// &
-            'call x(y)'//achar(10)//'end program p'//achar(10)
+            'implicit none'//achar(10)//'call x(y)'//achar(10)//'end program p'//achar(10)
         call finish_file()
         call check(messages, missing, is_complete)
         if (missing%n == 1 .and. missing%has('not_here') .and. size(messages) == 0 .and. is_complete) return
