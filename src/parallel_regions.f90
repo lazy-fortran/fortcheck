@@ -487,8 +487,8 @@ contains
     answer = .false.
     loop = loop_with(s)
     do while (loop > 0)
-      if (node(loop)%token <= t .and. t < node(loop)%behind) exit
-      loop = loop_before(loop)
+      if (node(loop)%token <= t .and. t < node(loop)%behind .and. statement_of(t) /= statement_of(node(loop)%token)) exit
+      loop = loop_before(loop)                       ! i in do i = i, n has its value from outside
     end do
     if (loop == 0) return
     if (is_divided(loop)) return
