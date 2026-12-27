@@ -5,7 +5,7 @@
 module index_flow
   use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: token, k_name
-  use messages, only: note
+  use messages, only: note, advise
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_named, e_images, e_empty, e_parentheses, e_element, &
                   e_part, e_substring, e_intrinsic, e_call
   use expressions, only: operator_at, w_not, op_and, op_or, op_multiply, op_add, op_subtract, op_equal, op_not_equal, op_less, &
@@ -23,7 +23,7 @@ module index_flow
   use constant_values, only: find_value
   use linear_forms, only: form_record, form, set_constant, set_unknown_form, set_new, combine, store_form, add_fact, facts, &
                           is_proven, unknowns
-  use flow_state, only: number, own_count, variable, forms_of, state, silent, is_dead, form_place, facts_place
+  use flow_state, only: number, own_count, variable, forms_of, state, silent, is_dead, form_place, facts_place, is_strict
   implicit none
   private
   public :: find_bounds, is_aliased, variable_at, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, form_of, keep_form, &
@@ -933,12 +933,19 @@ contains
     integer :: old_facts, where, place
     if (is_reported(n)) return
     call combine(large, -1_int64, small, -1_int64, distance)
-    if (.not. distance%is_known) return
-    old_facts = facts
-    call try_rounds(rounds, 0, distance, state(facts_place()), where)
-    facts = old_facts
-    if (where < 0) return
-    if (where == 0 .and. depends_on_empty(distance)) return
+    where = -1
+    if (distance%is_known) then
+      old_facts = facts
+      call try_rounds(rounds, 0, distance, state(facts_place()), where)
+      facts = old_facts
+      if (where == 0) then
+        if (depends_on_empty(distance)) return
+      end if
+    end if
+    if (where < 0) then
+      if (is_strict) call check_proof(n, at, large, small, is_above)
+      return
+    end if
     is_reported(n) = .true.
     place = at
     do while (node(place)%child > 0 .and. (node(place)%kind == e_binary .or. node(place)%kind == e_intrinsic .or. &
@@ -952,6 +959,21 @@ contains
       call report(node(place)%token, 'below the lower bound', where)
     end if
   end subroutine check_limit
+
+  subroutine check_proof(n, at, large, small, is_above)          ! that large is at most small
+    integer, intent(in) :: n, at
+    type(form_record), intent(in) :: large, small
+    logical, intent(in) :: is_above
+    type(form_record) :: distance
+    call combine(small, -1_int64, large, 0_int64, distance)
+    if (is_proven(distance, state(facts_place()))) return
+    if (is_above) then
+      call advise(node(at)%token, '[not-proven] perhaps above the upper bound')
+    else
+      call advise(node(at)%token, '[not-proven] perhaps below the lower bound')
+    end if
+    call add_fact(distance, state(facts_place()))    ! the statements behind it are only reached if it is right
+  end subroutine check_proof
 
   ! Wrong in every round of a loop that perhaps never has one, such as i = n + 1, m
   function depends_on_empty(f) result(answer)

@@ -19,6 +19,7 @@ module fortcheck
         character(len=:), allocatable :: program        !! that calls `run_worker` with the name of a file and gaps
         type(string_list_t) :: arguments                !! in front of them
         logical :: are_tests = .false.                  !! the programs. Advice about those that cannot fail
+        logical :: is_strict = .false.                  !! advice about every place that is not proven to be right
     end type check_options_t
 
     type :: message_t
@@ -29,7 +30,7 @@ module fortcheck
         character(len=:), allocatable :: source         !! the line
         logical :: is_advice = .false.                  !! no mistake, but better changed
         character(len=:), allocatable :: rule           !! of an advice: unused-import, short-circuit, cannot-fail, aliasing,
-                                                        !! ignored-status or unreachable
+                                                        !! ignored-status, unreachable or not-proven
     end type message_t
 
     type :: mistake_t
@@ -260,6 +261,10 @@ contains
         job%program = options%program
         job%arguments = options%arguments
         call job%arguments%push(name)
+        if (options%is_strict) then
+            call job%arguments%push('0')
+            call job%arguments%push('0')
+        end if
         do i = 1, size(gaps, 2)
             call job%arguments%push(str(gaps(1, i)))
             call job%arguments%push(str(gaps(2, i)))
@@ -386,38 +391,66 @@ contains
     end function index_without_blanks
 
     subroutine sort_messages(files, messages)
-        !! In the order of the files, then by line and column.
+        !! In the order of the files, then by line and column. Equal ones keep their order.
         type(string_list_t), intent(in) :: files
-        type(message_t), intent(inout) :: messages(:)
-        type(message_t) :: moved
-        integer :: i, k
+        type(message_t), allocatable, intent(inout) :: messages(:)
+        integer, allocatable :: place(:, :), order(:), merged(:)
+        integer :: width, first, middle, last, i, k, m
 
-        do i = 2, size(messages)
-            moved = messages(i)
-            k = i - 1
-            do while (k > 0)
-                if (.not. is_before(files, moved, messages(k))) exit
-                messages(k + 1) = messages(k)
-                k = k - 1
+        allocate (place(3, size(messages)), order(size(messages)), merged(size(messages)))
+        do i = 1, size(messages)
+            order(i) = i
+            place(:, i) = [files%n + 1, messages(i)%line, messages(i)%column]
+            if (i > 1) then
+                if (messages(i)%file == messages(i - 1)%file) then
+                    place(1, i) = place(1, i - 1)
+                    cycle
+                end if
+            end if
+            do k = 1, files%n
+                if (files%items(k)%s == messages(i)%file) exit
             end do
-            messages(k + 1) = moved
+            place(1, i) = k
         end do
+        width = 1
+        do while (width < size(order))
+            do first = 1, size(order), 2*width
+                middle = min(first + width, size(order) + 1)
+                last = min(first + 2*width, size(order) + 1)
+                i = first
+                k = middle
+                do m = first, last - 1
+                    if (k == last) then
+                        merged(m) = order(i)
+                        i = i + 1
+                    else if (i == middle) then
+                        merged(m) = order(k)
+                        k = k + 1
+                    else if (is_before(place(:, order(k)), place(:, order(i)))) then
+                        merged(m) = order(k)
+                        k = k + 1
+                    else
+                        merged(m) = order(i)
+                        i = i + 1
+                    end if
+                end do
+            end do
+            order = merged
+            width = 2*width
+        end do
+        messages = messages(order)
     end subroutine sort_messages
 
-    logical function is_before(files, a, b)
-        type(string_list_t), intent(in) :: files
-        type(message_t), intent(in) :: a, b
-        integer :: i, first, second
+    pure logical function is_before(a, b)
+        integer, intent(in) :: a(3), b(3)
+        integer :: i
 
-        first = files%n + 1
-        second = files%n + 1
-        do i = files%n, 1, -1
-            if (files%items(i)%s == a%file) first = i
-            if (files%items(i)%s == b%file) second = i
+        is_before = .false.
+        do i = 1, 3
+            if (a(i) == b(i)) cycle
+            is_before = a(i) < b(i)
+            return
         end do
-        is_before = first < second
-        if (first /= second) return
-        is_before = a%line < b%line .or. (a%line == b%line .and. a%column < b%column)
     end function is_before
 
     function message_text(message) result(text)

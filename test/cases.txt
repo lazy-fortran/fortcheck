@@ -1517,3 +1517,73 @@ end module m
 => a.f90:20:7: below the lower bound: min
 => a.f90:22:7: above the upper bound: max
 => a.f90:26:16: below the lower bound: i
+--- strict: every index is proven, by loops, conditions and contracts, or by its first use
+... strict
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine s(a, n, k, text)
+    !$fo require(n <= size(a) .and. k > 0)
+    real, intent(inout) :: a(:)
+    integer, intent(in) :: n, k
+    character(len=*), intent(in) :: text
+    integer :: i
+    do i = 1, n
+      a(i) = 1
+    end do
+    if (k <= size(a)) a(k) = 2
+    a(k) = 3
+    a(k) = 4
+    print *, text(2:3), text(3:)
+  end subroutine s
+  subroutine calls(b, n)
+    real, intent(inout) :: b(10)
+    integer, intent(in) :: n
+    call s(b, 10, 1, 'abc')
+    call s(b, n, 1, 'abc')
+    call s(b, min(n, 10), max(n, 1), 'abc')
+  end subroutine calls
+end module m
+=> a.f90:14:7: perhaps above the upper bound: k
+=> a.f90:16:21: perhaps above the upper bound: 3
+=> a.f90:22:10: the procedure needs require(n <= size(a) .and. k > 0): s
+--- strict: values and memory that are there only on some ways
+... strict
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine s(n, p, a)
+    integer, intent(in) :: n
+    real, pointer, intent(in) :: p
+    real, allocatable, intent(inout) :: a(:)
+    integer :: k, i
+    if (n > 0) k = 1
+    print *, k
+    print *, k
+    p = 1
+    if (allocated(a)) print *, a
+    print *, a
+    do i = 1, n
+      call get(k)
+      k = k + 1
+    end do
+  end subroutine s
+  subroutine get(k)
+    !$fo ensure(k > 3)
+    integer, intent(out) :: k
+    read *, k
+  end subroutine get
+  subroutine jumps(n)
+    integer, intent(in) :: n
+    if (n > 3) goto 10
+    print *, n
+10  print *, n
+  end subroutine jumps
+end module m
+=> a.f90:10:14: perhaps has no value: k
+=> a.f90:12:5: perhaps not there: p
+=> a.f90:14:14: perhaps not there: a
+=> a.f90:24:3: the procedure perhaps ends here without ensure(k > 3): end
+=> a.f90:25:3: nothing is known, because statements jump or a file is missing: subroutine

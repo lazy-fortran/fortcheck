@@ -20,7 +20,8 @@
 2. [x] Ignored status (`src/ignored_status.f90`), unreachable code (`src/unreachable.f90`), aliasing of arguments and module variables from the effects of all
        procedures (`src/effects.f90`), also those of other modules.
 3. [x] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use` (`src/contract_terms.f90`). Reported is what is broken each time.
-4. [ ] Report of every place that is not proven, and fo leaves its first analysis. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
+4. [ ] Report of every place that is not proven (`--strict`, first part done). Open: values that an `intent(out)` argument has to get, conditions on module
+       variables that hold between procedures. In F1 423 bounds of indices are not proven, in the kernel of FortOS 987, most of them because of module variables. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
 5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow.
 6. [ ] Data races in OpenMP and `do concurrent`, lifetime of pointers.
 7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. Imported names
