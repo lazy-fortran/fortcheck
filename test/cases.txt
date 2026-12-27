@@ -148,3 +148,215 @@ pure subroutine help(i)
   character(len=*) :: i
 end subroutine help
 => b.f90:4:22: an argument of a pure procedure needs an intent: i
+--- values, memory and arguments that are not there
++++ flow.f90
+module m
+  implicit none
+  type :: point
+    real :: x, y
+  end type point
+contains
+  subroutine values(flag, y, z)
+    logical, intent(in) :: flag
+    real, intent(out) :: y
+    real, intent(out) :: z
+    real :: a, b, c, t(3), s
+    integer :: i, k
+    type(point) :: p
+    character(4) :: text
+    if (flag) a = 1
+    y = a              ! perhaps
+    print *, b         ! wrong
+    c = c + 1          ! wrong
+    print *, z         ! wrong
+    print *, t(2)      ! wrong
+    do i = 1, 3
+      t(i) = 1
+    end do
+    print *, t(2)
+    print *, p%x       ! wrong
+    p%y = 1
+    print *, p%x
+    print *, size(t), kind(s), len(text)
+    write (text, '(a)') 'a'
+    print *, text
+    do
+      read *, k
+      if (k > 0) exit
+    end do
+    print *, k
+    call use_it(s)     ! wrong
+  end subroutine values
+  subroutine use_it(s)
+    real, intent(in) :: s
+    print *, s
+  end subroutine use_it
+  integer function nothing(n)          ! wrong
+    integer, intent(in) :: n
+    print *, n
+  end function nothing
+  integer function some(n)
+    integer, intent(in) :: n
+    if (n > 3) some = 3
+  end function some
+  subroutine memory(n, o)
+    integer, intent(in) :: n
+    integer, intent(in), optional :: o
+    real, allocatable :: a(:), b(:), c, d(:), e(:)
+    real, pointer :: p
+    integer :: ios
+    print *, size(a)   ! wrong
+    allocate (b(n))
+    print *, b(1)      ! wrong value
+    allocate (b(n))    ! wrong
+    allocate (b(n), stat=ios)
+    deallocate (b)
+    deallocate (b)     ! wrong
+    c = 1
+    print *, c
+    a = [1, 2]
+    print *, a
+    d(1) = 1           ! wrong
+    d = 1
+    e = 1              ! wrong
+    call move_alloc(a, e)
+    print *, e
+    print *, a         ! wrong
+    if (.not. allocated(a)) allocate (a(3), source=1.0)
+    print *, a
+    if (allocated(a)) deallocate (a)
+    a(2) = 1           ! wrong
+    print *, p         ! wrong
+    allocate (p)
+    p = 1
+    if (.not. present(o)) then
+      print *, o       ! wrong
+    end if
+    if (.not. present(o)) return
+    print *, o
+  end subroutine memory
+end module m
+=> flow.f90:17:14: has no value here: b
+=> flow.f90:18:9: has no value here: c
+=> flow.f90:19:14: has no value here: z
+=> flow.f90:20:14: has no value here: t
+=> flow.f90:25:14: has no value here: p
+=> flow.f90:36:17: has no value here: s
+=> flow.f90:42:20: the result of the function never gets a value: nothing
+=> flow.f90:56:19: not allocated here: a
+=> flow.f90:58:14: has no value here: b
+=> flow.f90:59:15: allocated already: b
+=> flow.f90:62:17: not allocated here: b
+=> flow.f90:67:5: not allocated here: d
+=> flow.f90:69:5: not allocated here: e
+=> flow.f90:72:14: not allocated here: a
+=> flow.f90:76:5: not allocated here: a
+=> flow.f90:77:14: not associated here: p
+=> flow.f90:81:16: not present here: o
+--- nothing to say about guarded code
++++ clean.f90
+module m
+  implicit none
+  integer, allocatable :: a(:)
+  type :: empty
+  end type empty
+contains
+  subroutine guarded(n, x, status, o)
+    integer, intent(in) :: n
+    integer, allocatable, intent(out) :: x(:)
+    integer, intent(out) :: status
+    integer, intent(in), optional :: o
+    integer, allocatable :: t(:), u(:)
+    character(:), allocatable :: text
+    integer :: i, k, never, none(2), later, given, bits(3)
+    type(empty) :: e
+    namelist /group/ given
+    if (.not. allocated(a)) allocate (a(n))
+    print *, a
+    allocate (x(n), stat=status)
+    if (status /= 0) return
+    allocate (t(0))
+    t = [t, 1]
+    allocate (character(len=0) :: text)
+    text = text//'a'
+    outer: do
+      do i = 1, n
+        if (i > 3) later = i
+        if (i > 4) exit outer
+      end do
+      if (n < 3) stop 1
+      later = 2
+      exit
+    end do outer
+    print *, later
+    read *, k, (x(i), i=1, n)
+    read (*, group)
+    print *, k, given, kind(never), size(none), e
+    if (.false.) print *, never
+    do i = 1, 3
+      bits(i) = i
+    end do
+    print *, bits
+    call take(u, 1)
+    print *, u
+    call maybe(never, .false.)
+    call move_alloc(t, u)
+    if (.not. allocated(t)) allocate (t(1))
+    if (present(o)) print *, o
+    do while (k > 0)
+      k = k - 1
+      if (k == 5) cycle
+    end do
+    call inside()
+    print *, i, k
+  contains
+    subroutine inside()
+      k = 1
+    end subroutine inside
+  end subroutine guarded
+  subroutine take(x, n)
+    integer, allocatable, intent(out) :: x(:)
+    integer, intent(in) :: n
+    allocate (x(n), source=0)
+  end subroutine take
+  subroutine maybe(x, is_read)
+    integer, intent(in) :: x
+    logical, intent(in) :: is_read
+    if (is_read) print *, x
+  end subroutine maybe
+end module m
+--- what a loop brings to its beginning
++++ loops.f90
+subroutine s(n)
+  implicit none
+  integer, intent(in) :: n
+  integer :: i, a, b, c, d
+  do i = 1, n
+    print *, a
+    b = i
+  end do
+  do i = 1, n
+    if (i > 2) c = 1
+    print *, c
+    if (i > 1) then
+      print *, d
+      cycle
+    end if
+  end do
+  print *, b
+  select case (n)
+  case (1)
+    print *, d
+  case default
+    return
+  end select
+end subroutine s
+=> loops.f90:6:14: has no value here: a
+=> loops.f90:13:16: has no value here: d
+--- an array of any size in fixed form
++++ old.f
+      SUBROUTINE S(Y)
+      DIMENSION Y(*)
+      Y(1) = Z
+      END
+=> old.f:3:14: has no value here: Z

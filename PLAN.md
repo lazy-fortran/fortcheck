@@ -15,7 +15,7 @@
 ## Steps
 
 0. [x] Files in the order of their modules, included files, preprocessor, all mistakes of the language in one run.
-1. [ ] Values before use, allocation, indices, on the new tree. Done when the test programs of the old analysis give the old findings, or a difference is
+1. [ ] Values before use, allocation, indices, on the new tree. Values, allocation, pointers and optional arguments are followed. Indices are missing. Done when the test programs of the old analysis give the old findings, or a difference is
        explained as an error of the old one.
 2. [ ] Aliasing of arguments and module variables, ignored status, unreachable code, summaries across modules.
 3. [ ] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use`. fo changes to fortcheck.

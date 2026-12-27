@@ -79,7 +79,7 @@ contains
         is_broken = .false.
         is_syntax = .true.                              ! whether the statements have never fitted together
         do
-            call run_front_end(name, options, gaps(:, 1:count), mistake, is_complete, status)
+            call run_front_end(name, options, gaps(:, 1:count), mistake, messages, is_complete, status)
             if (is_complete .or. .not. status%ok() .or. count == size(gaps, 2)) return
             if (mistake%kind /= 's' .and. mistake%kind /= 'm') is_syntax = .false.
             if ((mistake%kind == 's' .or. mistake%kind == 'm') .and. .not. is_syntax) then
@@ -141,17 +141,19 @@ contains
         is_action = any(words == word) .or. index(adjustl(text(len(word) + 1:)), '=') == 1
     end function is_action
 
-    subroutine run_front_end(name, options, gaps, mistake, is_right, status)
+    subroutine run_front_end(name, options, gaps, mistake, messages, is_right, status)
+        !! With a right program `messages` gets what the analysis has found.
         character(len=*), intent(in) :: name
         type(check_options_t), intent(in) :: options
         integer, intent(in) :: gaps(:, :)
         type(mistake_t), intent(out) :: mistake
+        type(message_t), allocatable, intent(inout) :: messages(:)
         logical, intent(out) :: is_right
         type(status_t), intent(out) :: status
         type(job_t) :: job
         type(program_result_t) :: result
         character(len=:), allocatable :: error
-        integer :: i, behind, state
+        integer :: i, state
 
         job%program = options%program
         job%arguments = options%arguments
@@ -162,15 +164,31 @@ contains
         end do
         call program_run(job, result, status, error=error)
         is_right = status%ok() .and. result%exit_code == 0
-        if (is_right .or. .not. status%ok()) return
-        behind = index(error, newline)
-        state = 1
-        if (behind > 0) then
-            read (error(:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
-        end if
-        if (state == 0) call read_message(error(behind + 1:), options%input, mistake, state)
-        if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
+        if (.not. status%ok()) return
+        do while (len(error) > 0 .or. .not. is_right)
+            call take_mistake(error, options%input, mistake, state)
+            if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
+            if (state /= 0 .or. .not. is_right) return
+            if (size(messages) < options%limit) messages = [messages, mistake%message]
+        end do
     end subroutine run_front_end
+
+    subroutine take_mistake(text, options, mistake, state)
+        !! The first two lines of the text.
+        character(len=:), allocatable, intent(inout) :: text
+        type(input_options_t), intent(in) :: options
+        type(mistake_t), intent(out) :: mistake
+        integer, intent(out) :: state
+        integer :: behind
+
+        behind = index(text, newline)
+        state = 1
+        if (behind > 0) read (text(:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
+        if (state /= 0) return
+        text = text(behind + 1:)
+        call read_message(text, options, mistake, state)
+        text = text(index(text//newline, newline) + 1:)
+    end subroutine take_mistake
 
     subroutine read_message(text, options, mistake, state)
         !! file:line:column: reason: text of the program
@@ -202,7 +220,7 @@ contains
         mistake%message%reason = line
         if (second > 0) mistake%message%reason = line(:second - 1)
         if (index(line, 'declared') > 0 .or. index(line, 'component') > 0 .or. index(line, 'no type') > 0 .or. &
-            index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0) then
+            index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0 .or. mistake%kind == 'v') then
             second = verify(to_lower(mistake%text)//' ', 'abcdefghijklmnopqrstuvwxyz0123456789_')
             if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
         end if
