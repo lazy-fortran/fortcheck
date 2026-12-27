@@ -16,7 +16,7 @@ program test_fortcheck
 
     call program_arguments(arguments)
     if (arguments%n > 1) then
-        if (arguments%items(1)%s == '--worker') call work()
+        if (arguments%items(1)%s == '--worker') call run_worker(2)
     end if
     call folder_create_temporary('fortcheck-test-', folder, status)
     if (.not. status%ok()) error stop 'no temporary folder'
@@ -48,22 +48,12 @@ program test_fortcheck
     end do
     call run_case()
     call test_missing()
+    call test_open_file()
     call folder_remove_tree(folder, status)
     if (failures > 0) error stop 1
     print '(i0,a)', cases, ' cases'
 
 contains
-
-    subroutine work()
-        integer, allocatable :: gaps(:, :)
-        integer :: k
-        allocate (gaps(2, (arguments%n - 2)/2))
-        do k = 1, size(gaps)
-            read (arguments%items(k + 2)%s, *) gaps(2 - mod(k, 2), (k + 1)/2)
-        end do
-        call run_worker(arguments%items(2)%s, gaps)
-        stop
-    end subroutine work
 
     subroutine finish_file()
         if (name == '') return
@@ -124,5 +114,36 @@ contains
         failures = failures + 1
         print '(a)', 'the missing module is not named'
     end subroutine test_missing
+
+    subroutine test_open_file()
+        !! The text of an editor counts, not the one on disk, with macros and fixed form too.
+        character(len=*), parameter :: names(2) = [character(len=5) :: 'e.F90', 'e.F']
+        character(len=1), parameter :: newline = achar(10)
+        type(check_options_t) :: options
+        type(message_t), allocatable :: messages(:)
+        type(string_list_t) :: missing
+        logical :: is_complete
+        integer :: i
+
+        do i = 1, size(names)
+            files = string_list_t()
+            call files%push(folder//'/'//trim(names(i)))
+            call file_write_all(files%items(1)%s, 'not Fortran', status)
+            call program_own(options%program, status)
+            options%arguments = string_list_t()
+            call options%arguments%push('--worker')
+            options%input%open_file = files%items(1)%s
+            options%input%open_text = '      SUBROUTINE S(X)'//newline//'#define KIND_OF_X INTEGER'//newline// &
+                '      KIND_OF_X, INTENT(IN) :: X'//newline//'      X = 1'//newline//'      END'//newline
+            call check_files(files, options, messages, missing, is_complete, status)
+            if (status%ok() .and. size(messages) == 1) then
+                if (messages(1)%line == 4 .and. messages(1)%column == 7 .and. messages(1)%file == files%items(1)%s .and. &
+                    messages(1)%source == '      X = 1') cycle
+            end if
+            failures = failures + 1
+            print '(2a)', 'text of an editor: ', trim(names(i))
+            if (.not. status%ok()) print '(a)', status%message
+        end do
+    end subroutine test_open_file
 
 end program test_fortcheck

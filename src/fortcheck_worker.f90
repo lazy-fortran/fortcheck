@@ -3,7 +3,9 @@ module fortcheck_worker
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use fortran_tokens, only: add_gap
+    use fortstd_program, only: program_arguments
     use fortstd_status, only: status_t
+    use fortstd_string, only: string_list_t
     use fortstd_system, only: file_read_all
     use front_end, only: open_front_end, read_program
     use messages, only: is_limited, is_repeated
@@ -17,22 +19,27 @@ module fortcheck_worker
 
 contains
 
-    subroutine run_worker(name, gaps)
-        !! `gaps`: pairs of kind and place, see `fortran_tokens`.
-        character(len=*), intent(in) :: name
-        integer, intent(in) :: gaps(:, :)
+    subroutine run_worker(first)
+        !! Ends the program. `first`: the number of its argument with the file.
+        !! Behind it stand pairs of kind and place of gaps, see `fortran_tokens`.
+        integer, intent(in) :: first
+        type(string_list_t) :: arguments
         type(status_t) :: status
-        integer :: i
+        integer :: gap(2), i, k
 
-        call file_read_all(name, input, status)
+        call program_arguments(arguments)
+        call file_read_all(arguments%items(first)%s, input, status)
         if (.not. status%ok()) then
             write (error_unit, '(a)') status%message
             stop 2
         end if
         at = 0
         line = ''
-        do i = 1, size(gaps, 2)
-            call add_gap(gaps(1, i), gaps(2, i))
+        do i = first + 1, arguments%n - 1, 2
+            do k = 1, 2
+                read (arguments%items(i + k - 1)%s, *) gap(k)
+            end do
+            call add_gap(gap(1), gap(2))
         end do
         is_limited = .false.
         is_repeated = .true.
@@ -40,6 +47,7 @@ contains
         call open_meaning()
         call read_program()
         call find_meaning(1)
+        stop
     end subroutine run_worker
 
     integer function next_input_byte() result(byte)

@@ -8,18 +8,20 @@ module fortcheck_input
         statements, symbol_code, token, tokens
     use fortstd_program, only: job_t, program_result_t, program_run
     use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
-    use fortstd_string, only: builder_t, ends_with, str, string_list_t, to_lower
+    use fortstd_string, only: builder_t, ends_with, replace_all, str, string_list_t, to_lower
     use fortstd_system, only: file_exists, file_read_all
     use names, only: enter_text, open_names
     implicit none
     private
-    public :: input_options_t, is_fixed_form, join_files
+    public :: input_options_t, is_fixed_form, join_files, read_file
 
     type :: input_options_t
         character(len=:), allocatable :: language       !! such as 2018 or gnu. 2023 if not given
         character(len=:), allocatable :: preprocessor   !! gfortran if not given
         type(string_list_t) :: folders                  !! of included files
         type(string_list_t) :: macros                   !! NAME or NAME=VALUE
+        character(len=:), allocatable :: open_file      !! in an editor,
+        character(len=:), allocatable :: open_text      !! which has this text instead of the one on disk
     end type input_options_t
 
     type :: source_t
@@ -126,7 +128,7 @@ contains
         type(status_t), intent(out) :: status
         type(buffer) :: free
 
-        call file_read_all(name, text, status)
+        call read_file(name, options, text, status)
         if (.not. status%ok()) return
         if (ends_with(name, '.F90') .or. has_directive(text)) then
             call preprocess(name, options, text, status)
@@ -139,6 +141,26 @@ contains
         end if
         text = replace_includes(name, options, text, 1)
     end subroutine read_source
+
+    subroutine read_file(name, options, text, status)
+        character(len=*), intent(in) :: name
+        type(input_options_t), intent(in) :: options
+        character(len=:), allocatable, intent(out) :: text
+        type(status_t), intent(out) :: status
+
+        if (is_open(name, options)) then
+            text = options%open_text
+        else
+            call file_read_all(name, text, status)
+        end if
+    end subroutine read_file
+
+    pure logical function is_open(name, options)
+        character(len=*), intent(in) :: name
+        type(input_options_t), intent(in) :: options
+        is_open = .false.
+        if (allocated(options%open_file) .and. allocated(options%open_text)) is_open = name == options%open_file
+    end function is_open
 
     pure logical function is_fixed_form(name, text)
         !! The ending of the name decides, as for the compilers. A project can
@@ -180,11 +202,11 @@ contains
     subroutine preprocess(name, options, text, status)
         character(len=*), intent(in) :: name
         type(input_options_t), intent(in) :: options
-        character(len=:), allocatable, intent(out) :: text
+        character(len=:), allocatable, intent(inout) :: text
         type(status_t), intent(out) :: status
         type(job_t) :: job
         type(program_result_t) :: result
-        character(len=:), allocatable :: error
+        character(len=:), allocatable :: error, input, output
         integer :: i
 
         job%program = 'gfortran'
@@ -197,8 +219,18 @@ contains
         do i = 1, options%folders%n
             call job%arguments%push('-I'//options%folders%items(i)%s)
         end do
-        call job%arguments%push(name)
-        call program_run(job, result, status, output=text, error=error)
+        input = ''
+        if (is_open(name, options)) then
+            input = text
+            call job%arguments%push('-I'//name(:scan(name, '/\', back=.true.))//'.')
+            call job%arguments%push('-x')
+            call job%arguments%push(trim(merge('f77-cpp-input', 'f95-cpp-input', is_fixed_form(name, text))))
+            call job%arguments%push('-')
+        else
+            call job%arguments%push(name)
+        end if
+        call program_run(job, result, status, input=input, output=output, error=error)
+        text = replace_all(output, '"<stdin>"', '"'//name//'"')
         if (status%ok() .and. result%exit_code /= 0) status = status_fail(STD_ERR_FORMAT, name//': '//error)
     end subroutine preprocess
 

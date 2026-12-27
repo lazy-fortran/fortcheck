@@ -17,7 +17,7 @@ program main
 
     call program_arguments(arguments)
     if (arguments%n > 1) then
-        if (arguments%items(1)%s == '--worker') call work()
+        if (arguments%items(1)%s == '--worker') call run_worker(2)
     end if
     call read_arguments()
     call program_own(options%program, status)
@@ -40,17 +40,6 @@ program main
     stop 1, quiet = .true.
 
 contains
-
-    subroutine work()
-        integer, allocatable :: gaps(:, :)
-        integer :: k
-        allocate (gaps(2, (arguments%n - 2)/2))
-        do k = 1, size(gaps)
-            read (arguments%items(k + 2)%s, *) gaps(2 - mod(k, 2), (k + 1)/2)
-        end do
-        call run_worker(arguments%items(2)%s, gaps)
-        stop
-    end subroutine work
 
     subroutine read_arguments()
         integer :: k

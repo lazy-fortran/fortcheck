@@ -3,12 +3,12 @@ module fortcheck
     !!
     !! The front end stops at the first mistake. It is started again without the
     !! statement at fault until it finds nothing or `limit` mistakes are known.
-    use fortcheck_input, only: input_options_t, join_files
+    use fortcheck_input, only: input_options_t, join_files, read_file
     use fortran_tokens, only: gap_checked, gap_declaration, gap_name, gap_statement, gap_values
     use fortstd_program, only: job_t, program_result_t, program_run
     use fortstd_status, only: STD_ERR_FORMAT, status_fail, status_t
     use fortstd_string, only: str, string_list_t, to_lower
-    use fortstd_system, only: file_read_all, file_write_all, folder_create_temporary, folder_remove_tree
+    use fortstd_system, only: file_write_all, folder_create_temporary, folder_remove_tree
     implicit none
     private
     public :: check_options_t, input_options_t, message_t, check_files, message_text
@@ -168,13 +168,14 @@ contains
         if (behind > 0) then
             read (error(:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
         end if
-        if (state == 0) call read_message(error(behind + 1:), mistake, state)
+        if (state == 0) call read_message(error(behind + 1:), options%input, mistake, state)
         if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
     end subroutine run_front_end
 
-    subroutine read_message(text, mistake, state)
+    subroutine read_message(text, options, mistake, state)
         !! file:line:column: reason: text of the program
         character(len=*), intent(in) :: text
+        type(input_options_t), intent(in) :: options
         type(mistake_t), intent(inout) :: mistake
         integer, intent(out) :: state
         character(len=:), allocatable :: line, place
@@ -205,18 +206,19 @@ contains
             second = verify(to_lower(mistake%text)//' ', 'abcdefghijklmnopqrstuvwxyz0123456789_')
             if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
         end if
-        call find_source(mistake)
+        call find_source(options, mistake)
     end subroutine read_message
 
-    subroutine find_source(mistake)
+    subroutine find_source(options, mistake)
         !! The column is that of the text that the front end has read. Macros and fixed form change it.
+        type(input_options_t), intent(in) :: options
         type(mistake_t), intent(inout) :: mistake
         character(len=:), allocatable :: text
         type(status_t) :: status
         integer :: first, i, length
 
         mistake%message%source = ''
-        call file_read_all(mistake%message%file, text, status)
+        call read_file(mistake%message%file, options, text, status)
         if (.not. status%ok()) return
         first = 1
         do i = 2, mistake%message%line
