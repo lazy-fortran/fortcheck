@@ -9,7 +9,7 @@ module fortcheck_worker
     use failure_paths, only: find_idle_programs
     use flow_state, only: is_strict
     use fortcheck_input, only: FILE_START, LEFT_OUT
-    use fortran_tokens, only: add_gap, gap_declaration, gap_statement, spelling
+    use fortran_tokens, only: add_gap, gap_declaration, gap_statement, spelling, tokens
     use fortstd_program, only: program_arguments
     use fortstd_status, only: status_t
     use fortstd_string, only: string_list_t, to_lower
@@ -23,6 +23,7 @@ module fortcheck_worker
     use short_circuit, only: find_short_circuits
     use tree, only: nodes
     use unreachable, only: find_unreachable
+    use unsafe_places, only: find_unsafe_places
     use unused_names, only: find_unused_names, open_name
     use value_flow, only: find_value_mistakes
     implicit none
@@ -45,7 +46,7 @@ contains
         type(open_name), allocatable :: open_names(:)
         integer, allocatable :: left_out_at(:)
         logical :: has_gaps
-        integer :: gap(2), i, k, program_nodes
+        integer :: gap(2), i, k, program_nodes, program_tokens
 
         call program_arguments(arguments)
         call file_read_all(arguments%items(first)%s, input, status)
@@ -76,6 +77,7 @@ contains
         call read_program()
         call find_meaning(1)
         program_nodes = nodes
+        program_tokens = tokens
         call find_contracts()
         if (.not. has_gaps) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
@@ -94,6 +96,7 @@ contains
         call find_races(program_nodes)
         call find_ignored_status(open_names)
         call find_unreachable(input)
+        call find_unsafe_places(input, program_tokens)
         stop
     end subroutine run_worker
 

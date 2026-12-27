@@ -1582,6 +1582,7 @@ contains
 10  print *, n
   end subroutine jumps
 end module m
+=> a.f90:4:19: a pointer needs !$fo unsafe(pointer) and a reason in this file: p
 => a.f90:10:14: perhaps has no value: k
 => a.f90:12:5: perhaps not there: p
 => a.f90:14:14: perhaps not there: a
@@ -1885,3 +1886,75 @@ complex function f(a)
 end function f
 => twice.f90:1:18: its type is declared twice: f
 ... more
+--- strict: places that a person has to judge
+... strict
++++ open.f90
+module open_places
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_int
+  implicit none
+  type, bind(c) :: pair
+    integer(c_int) :: a, b
+  end type pair
+  type :: item
+    type(item), pointer :: next => null()
+  end type item
+  interface
+    subroutine send(address) bind(c, name='send')
+      import :: c_ptr
+      type(c_ptr), value :: address
+    end subroutine send
+  end interface
+contains
+  subroutine s(x)
+    integer(c_int), intent(inout), target :: x(:)
+    integer :: i
+    !$omp parallel do
+    do i = 1, size(x)
+      x(i) = 0
+    end do
+    !$omp end parallel do
+    call send(c_loc(x))
+  end subroutine s
+end module open_places
++++ marked.f90
+module marked_places
+  !$fo unsafe(pointer): the list is freed in close_list
+  !$fo unsafe(omp):
+  implicit none
+  integer, pointer :: list(:) => null()
+contains
+  subroutine s(x)
+    integer, intent(inout) :: x(:)
+    integer :: i
+    !$omp parallel do
+    do i = 1, size(x)
+      x(i) = 0
+    end do
+  end subroutine s
+end module marked_places
+=> open.f90:8:28: a pointer needs !$fo unsafe(pointer) and a reason in this file: next
+=> open.f90:11:30: a procedure or variable for C needs !$fo unsafe(ffi) and a reason in this file: bind
+=> open.f90:20:11: a parallel region needs !$fo unsafe(omp) and a reason in this file: parallel
+=> open.f90:25:15: an address for C needs !$fo unsafe(ffi) and a reason in this file: c_loc
+=> marked.f90:10:11: a parallel region needs !$fo unsafe(omp) and a reason in this file: parallel
+--- arrays of a module that a main program uses before anything has allocated them
++++ first.f90
+module fields
+  implicit none
+  real, allocatable :: a(:), b(:)
+  real, pointer :: p(:)
+contains
+  subroutine open_fields()
+    allocate (b(3))
+  end subroutine open_fields
+end module fields
+program first
+  use fields, only: a, b, p, open_fields
+  implicit none
+  a(1) = 1
+  print *, p
+  call open_fields()
+  b(1) = 1
+end program first
+=> first.f90:13:3: not allocated here: a
+=> first.f90:14:12: not associated here: p
