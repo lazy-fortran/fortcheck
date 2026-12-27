@@ -12,6 +12,7 @@ module fortcheck_worker
     use messages, only: is_limited, is_repeated
     use names, only: enter_text
     use program_units, only: find_meaning, open_meaning
+    use short_circuit, only: find_short_circuits
     use unused_names, only: find_unused_names, open_name
     use value_flow, only: find_value_mistakes
     implicit none
@@ -65,6 +66,7 @@ contains
             call add_left_out(open_names, left_out_at(i))
         end do
         call find_unused_names(open_names)
+        call find_short_circuits()
         stop
     end subroutine run_worker
 
