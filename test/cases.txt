@@ -1685,3 +1685,203 @@ end module m
 => a.f90:58:20: all threads write this shared variable in the procedure: line
 => a.f90:76:9: all threads write this shared variable: a
 => a.f90:83:5: all threads write this shared variable: k
+--- integers beyond the range of their kind
++++ range.f90
+module range_of_kinds
+  use, intrinsic :: iso_fortran_env, only: int8, int64
+  implicit none
+contains
+  subroutine too_large(n, given)
+    integer, intent(in) :: n, given
+    integer :: i, k
+    integer(int8) :: b
+    integer(int64) :: l
+    i = huge(i)
+    i = i + 1
+    k = -2000000
+    k = k*2000
+    b = 100_int8
+    b = b + 28_int8
+    b = 200
+    l = 3000000000_int64
+    i = l
+    do i = 1, 200
+      b = i
+    end do
+    k = given
+    if (k > 127) b = k
+    k = huge(k) - 1
+    if (n > 5) k = k + n
+    print *, i, k, b
+  end subroutine too_large
+  subroutine right(n)
+    integer, intent(in) :: n
+    integer :: i, k
+    integer(int8) :: b
+    integer(int64) :: l
+    i = huge(i)
+    i = i - 1
+    i = i + 1
+    k = -huge(k) - 1
+    b = -128
+    if (n < 128) b = n
+    if (n < huge(n)) k = n + 1
+    l = huge(i)
+    l = l + 1
+    k = n
+    if (k == huge(k)) k = 0
+    k = k + 1
+    do i = 1, 200
+      if (i < 128) b = i
+    end do
+    print *, i, k, b, l
+  end subroutine right
+end module range_of_kinds
+=> range.f90:11:11: outside the range of this kind of integer
+=> range.f90:13:10: outside the range of this kind of integer
+=> range.f90:15:11: outside the range of this kind of integer
+=> range.f90:16:9: outside the range of this kind of integer: 200
+=> range.f90:18:9: outside the range of this kind of integer: l
+=> range.f90:20:11: outside the range of this kind of integer in the last round of a loop: i
+=> range.f90:23:22: outside the range of this kind of integer: k
+=> range.f90:25:22: outside the range of this kind of integer
+--- pointers to memory that is gone
++++ gone.f90
+module memory
+  implicit none
+  type :: item
+    real :: values(3)
+    type(item), pointer :: next => null()
+  end type item
+  real, pointer :: kept(:) => null()
+contains
+  subroutine deallocated()
+    real, pointer :: p(:), q(:)
+    real, allocatable, target :: a(:)
+    type(item), pointer :: first, second
+    allocate (p(3), a(3), first)
+    p = 1
+    a = 1
+    first%values = 1
+    q => p
+    deallocate (p)
+    print *, q(1)
+    q => a(2:)
+    deallocate (a)
+    q(1) = 2
+    q => first%values
+    second => first
+    deallocate (second)
+    print *, q(1)
+    deallocate (first)
+  end subroutine deallocated
+  subroutine not_allocated(c)
+    logical, intent(in) :: c
+    real, target :: x(3)
+    real, pointer :: p(:)
+    x = 1
+    kept => x
+    p => x
+    if (c) deallocate (p)
+    print *, x
+  end subroutine not_allocated
+  function lost() result(r)
+    real, pointer :: r
+    real, target :: x
+    x = 1
+    r => x
+  end function lost
+  subroutine left_block()
+    real, pointer :: p
+    block
+      real, target :: y
+      y = 1
+      p => y
+      print *, p
+    end block
+    print *, p
+  end subroutine left_block
+end module memory
+=> gone.f90:19:14: points to memory that is gone here: q
+=> gone.f90:22:5: points to memory that is gone here: q
+=> gone.f90:26:14: points to memory that is gone here: q
+=> gone.f90:27:17: points to memory that is gone here: first
+=> gone.f90:34:13: the variable ends with the procedure, the pointer does not: x
+=> gone.f90:36:24: points to a variable, not to memory of its own: p
+=> gone.f90:43:10: the variable ends with the procedure, the pointer does not: x
+=> gone.f90:53:14: points to memory that is gone here: p
+--- pointers whose memory is still there
++++ kept.f90
+module memory
+  implicit none
+  type :: item
+    integer :: value = 0
+    type(item), pointer :: next => null()
+  end type item
+  real, pointer :: kept => null()
+  real, target :: of_module
+contains
+  subroutine list(n)
+    integer, intent(in) :: n
+    type(item), pointer :: first, new, next
+    integer :: i
+    nullify (first)
+    do i = 1, n
+      allocate (new)
+      new%next => first
+      first => new
+    end do
+    do while (associated(first))
+      next => first%next
+      deallocate (first)
+      first => next
+    end do
+  end subroutine list
+  subroutine replaced(c)
+    logical, intent(in) :: c
+    real, pointer :: p, q
+    real, target :: x
+    real, save, target :: s
+    allocate (p)
+    q => p
+    allocate (p)
+    p = 1
+    deallocate (p)
+    q = 2
+    if (c) deallocate (q)
+    if (.not. c) print *, q
+    kept => x
+    kept => s
+    kept => of_module
+    x = 1
+    s = 1
+    p => x
+    print *, p
+  end subroutine replaced
+  subroutine grow(a, last)
+    real, pointer, intent(inout) :: a(:)
+    real, intent(in), target :: last
+    real, pointer :: wider(:)
+    allocate (wider(2*size(a)))
+    wider(:size(a)) = a
+    wider(size(a) + 1:) = last
+    deallocate (a)
+    a => wider
+    print *, a(1)
+  end subroutine grow
+  subroutine give_back(object)
+    type(item), target :: object
+    type(item), pointer :: p
+    p => object
+    deallocate (p)
+  end subroutine give_back
+end module memory
+--- a mistake in the first statement of the only file
++++ twice.f90
+complex function f(a)
+  implicit none
+  complex :: a, f
+  f = a
+end function f
+=> twice.f90:1:18: its type is declared twice: f
+... more

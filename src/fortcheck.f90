@@ -126,6 +126,7 @@ contains
             if (is_twin(input, mistake)) then
                 call unread%push(mistake%message%file//': '//mistake%message%reason)
                 call leave_out_file(input, mistake%statement)
+                if (has_no_file(input)) return
                 call file_write_all(name, input, status)
                 if (.not. status%ok()) return
                 cycle
@@ -135,6 +136,7 @@ contains
             if (is_bridged) cycle
             if (mistake%statement > len(input)) return
             call leave_out_file(input, mistake%statement)
+            if (has_no_file(input)) return
             call file_write_all(name, input, status)
             if (.not. status%ok()) return
             has_lost_file = .true.
@@ -208,6 +210,13 @@ contains
             if (input(i:i) /= newline) input(i:i) = ' '
         end do
     end subroutine leave_out_file
+
+    pure logical function has_no_file(input)
+        !! All are left out. The first line names the language.
+        character(len=*), intent(in) :: input
+
+        has_no_file = verify(input(index(input, newline):), ' '//newline) == 0
+    end function has_no_file
 
     pure function gap_after(mistake, input) result(gap)
         !! What the next run leaves out.
