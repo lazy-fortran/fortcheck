@@ -3,6 +3,7 @@ module fortcheck_worker
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use aliasing, only: find_aliases
+    use contracts, only: find_contracts
     use effects, only: find_effects
     use failure_paths, only: find_idle_programs
     use fortcheck_input, only: FILE_START, LEFT_OUT
@@ -17,6 +18,7 @@ module fortcheck_worker
     use names, only: enter_text
     use program_units, only: find_meaning, open_meaning
     use short_circuit, only: find_short_circuits
+    use tree, only: nodes
     use unreachable, only: find_unreachable
     use unused_names, only: find_unused_names, open_name
     use value_flow, only: find_value_mistakes
@@ -38,7 +40,7 @@ contains
         type(status_t) :: status
         type(open_name), allocatable :: open_names(:)
         integer, allocatable :: left_out_at(:)
-        integer :: gap(2), i, k
+        integer :: gap(2), i, k, program_nodes
 
         call program_arguments(arguments)
         call file_read_all(arguments%items(first)%s, input, status)
@@ -62,16 +64,18 @@ contains
         call open_meaning()
         call read_program()
         call find_meaning(1)
+        program_nodes = nodes
+        call find_contracts()
         if (arguments%n == first) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
             call find_value_mistakes(open_names%name)
         end if
-        call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', LEFT_OUT], open_names)
+        call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', '!$f', LEFT_OUT], open_names)
         do i = 1, size(left_out_at)
             call add_left_out(open_names, left_out_at(i))
         end do
         call find_unused_names(open_names)
-        call find_short_circuits()
+        call find_short_circuits(program_nodes)
         call find_idle_programs(open_names)
         call find_effects()
         call find_aliases()

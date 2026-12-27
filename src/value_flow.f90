@@ -3,10 +3,13 @@
 ! that lead to a statement. A mistake is reported if no way is left on which the use is right.
 module value_flow
   use, intrinsic :: iso_fortran_env, only: int64
-  use fortran_tokens, only: spelling, token, k_name, k_integer
+  use fortran_tokens, only: spelling, token, k_name, k_integer, k_end
   use names, only: enter_text
+  use contracts, only: contract, contract_count, c_require, c_ensure, c_invariant, c_assume
+  use contract_terms, only: open_contracts, next_contract, contracts_behind, bind, bind_all, unbind, actual_of, term_of, &
+                            text_of_contract, b_requires, b_ensures
   use messages, only: note
-  use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_named, e_implied_do, e_images, e_alternate, e_empty, &
+  use tree, only: node, nodes, e_name, e_unary, e_binary, e_member, e_section, e_named, e_implied_do, e_images, e_alternate, e_empty, &
                   e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_typed, e_choice
   use expressions, only: operator_at, w_not, op_and, op_or
   use rule_numbers, only: r_module, r_submodule, r_main_program, r_function_subprogram, r_subroutine_subprogram, &
@@ -64,6 +67,7 @@ module value_flow
   logical :: is_masked                               ! in where: only some elements get a value
   integer :: branches                                ! around the statement: it is perhaps not reached
   logical :: can_be_left                             ! nor if the procedure ends or a loop is left before it
+  integer :: owner                                   ! the procedure
   integer :: result, result_state                    ! number of the variable for the result, and what returns have left there
 
   ! The constructs around the statement
@@ -93,6 +97,7 @@ contains
       number(i) = 0
       needs_value(i) = .false.
     end do
+    call open_contracts()
     call find_bounds()
     opened = 0
     do i = 1, size(open_names)
@@ -190,8 +195,10 @@ contains
       result_state = 0
       has_subroutine_call = .false.
       is_masked = .false.
+      owner = s
+      call assume_all(next_contract(0, s, c_require))
       call follow(body)
-      call leave_procedure()
+      call leave_procedure(node(node(n)%last)%token)
       call check_result()
       deallocate (state, leaving, repeating)
     end if
@@ -550,7 +557,9 @@ contains
     call kill()
   end subroutine leave_construct
 
-  subroutine leave_procedure()
+  subroutine leave_procedure(t)                      ! at the token t
+    integer, intent(in) :: t
+    call check_promises(t)
     can_be_left = .true.
     call leave_rounds(0)
     if (result > 0) result_state = ior(result_state, state(result))
@@ -562,10 +571,21 @@ contains
     integer :: n
     n = first
     do while (n > 0)
+      call follow_contracts(node(n)%token)
       call follow(n)
+      if (node(n)%next == 0) call follow_contracts(first_token(node(n)%behind))
       n = node(n)%next
     end do
   end subroutine follow_list
+
+  function first_token(t) result(first)              ! of the next statement
+    integer, intent(in) :: t
+    integer :: first
+    first = t
+    do while (token(first)%kind == k_end .and. first < size(token))
+      first = first + 1
+    end do
+  end function first_token
 
   recursive subroutine follow(n)                     ! a statement or construct
     integer, intent(in) :: n
@@ -613,7 +633,7 @@ contains
       call leave_rounds(0)
       call kill()
     case (r_return_stmt)
-      call leave_procedure()
+      call leave_procedure(node(n)%token)
     case default
       call follow_action(n)
     end select
@@ -1402,10 +1422,185 @@ contains
         call pass_all_unknown(node(head)%next, round)
       else
         call pass_arguments(n, procedure, object, round)
+        if (round == 1) call check_requirements(n, procedure, object)
       end if
     end do
     call forget_shared()
+    if (procedure > 0) call use_promises(n, procedure, object, 0)
   end subroutine read_call
+
+  ! ------ Contracts
+
+  subroutine follow_contracts(t)                     ! invariant and assume in front of the token t
+    integer, intent(in) :: t
+    integer :: i
+    i = contracts_behind(t)
+    do while (i <= contract_count .and. .not. is_dead())
+      if (contract(i)%behind /= t) exit
+      select case (contract(i)%kind)
+      case (c_invariant)
+        if (silent == 0 .and. is_broken(contract(i)%expression, .true.)) &
+          call note(node(contract(i)%expression)%token, 'never true here')
+        call refine(contract(i)%expression, .true.)
+      case (c_assume)
+        call refine(contract(i)%expression, .true.)
+      end select
+      i = i + 1
+    end do
+  end subroutine follow_contracts
+
+  subroutine assume_all(first)                       ! what the caller has to care for
+    integer, intent(in) :: first
+    integer :: i
+    i = first
+    do while (i > 0)
+      call refine(contract(i)%expression, .true.)
+      i = next_contract(i, owner, c_require)
+    end do
+  end subroutine assume_all
+
+  subroutine check_promises(t)                       ! when the procedure ends
+    integer, intent(in) :: t
+    integer :: i
+    if (is_dead() .or. silent > 0) return
+    i = next_contract(0, owner, c_ensure)
+    do while (i > 0)
+      if (is_broken(contract(i)%expression, .true.)) &
+        call note(t, 'the procedure ends here without ensure('//text_of_contract(i)//')')
+      i = next_contract(i, owner, c_ensure)
+    end do
+  end subroutine check_promises
+
+  subroutine check_requirements(n, procedure, object)            ! of a call
+    integer, intent(in) :: n, procedure, object
+    integer :: i
+    if (is_dead() .or. silent > 0) return
+    i = next_contract(0, procedure, c_require)
+    if (i == 0) return
+    call pass_arguments(n, procedure, object, 0)
+    call bind_all(procedure, b_requires)
+    do while (i > 0)
+      if (is_broken(contract(i)%expression, .true.)) &
+        call note(node(node(n)%child)%token, 'the procedure needs require('//text_of_contract(i)//')')
+      i = next_contract(i, procedure, c_require)
+    end do
+    call unbind(procedure)
+  end subroutine check_requirements
+
+  ! What holds behind the call n. given: the variable that has got its result, 0: none
+  subroutine use_promises(n, procedure, object, given)
+    integer, intent(in) :: n, procedure, object, given
+    integer :: i
+    if (is_dead()) return
+    i = next_contract(0, procedure, c_ensure)
+    if (i == 0) return
+    call pass_arguments(n, procedure, object, 0)
+    if (given > 0) call bind_result(procedure, given)
+    call bind_all(procedure, b_ensures)
+    do while (i > 0)
+      call use_promise(contract(i)%expression, .true.)
+      i = next_contract(i, procedure, c_ensure)
+    end do
+    call unbind(procedure)
+  end subroutine use_promises
+
+  subroutine bind_result(procedure, given)           ! arguments with this variable had another value
+    integer, intent(in) :: procedure, given
+    integer :: i, dummy
+    do i = 1, symbol(procedure)%arguments
+      dummy = dummy_at(procedure, i)
+      if (actual_of(dummy) == 0) cycle
+      if (node(actual_of(dummy))%kind == e_name .and. node(actual_of(dummy))%symbol == node(given)%symbol) call bind(dummy, 0)
+    end do
+    call bind(symbol(procedure)%result, given)
+  end subroutine bind_result
+
+  recursive subroutine use_promise(n, truth)
+    integer, intent(in) :: n
+    logical, intent(in) :: truth
+    integer :: a, op, term, known
+    a = node(n)%child
+    if (node(n)%kind == e_parentheses) then
+      call use_promise(a, truth)
+      return
+    end if
+    if (node(n)%kind == e_binary) then
+      op = operator_at(node(n)%token)
+      if ((op == op_and .and. truth) .or. (op == op_or .and. .not. truth)) then
+        call use_promise(a, truth)
+        call use_promise(node(a)%next, truth)
+        return
+      end if
+    end if
+    known = nodes
+    call term_of(n, term)
+    if (term > 0) call refine(term, truth)
+    nodes = known
+  end subroutine use_promise
+
+  recursive function is_broken(n, truth) result(answer)          ! the condition n of a contract cannot have this value
+    integer, intent(in) :: n
+    logical, intent(in) :: truth
+    logical :: answer, right
+    integer :: a, op, term, known
+    a = node(n)%child
+    answer = .false.
+    if (node(n)%kind == e_parentheses) then
+      answer = is_broken(a, truth)
+      return
+    else if (node(n)%kind == e_unary) then
+      if (token(node(n)%token)%value == w_not) answer = is_broken(a, .not. truth)
+      return
+    else if (node(n)%kind == e_binary) then
+      op = operator_at(node(n)%token)
+      if (op == op_and .or. op == op_or) then
+        answer = is_broken(a, truth)
+        right = is_broken(node(a)%next, truth)
+        if ((op == op_and) .eqv. truth) then
+          answer = answer .or. right
+        else
+          answer = answer .and. right
+        end if
+        return
+      end if
+    end if
+    known = nodes
+    call term_of(n, term)
+    if (term > 0) answer = is_impossible(term, truth)
+    if (node(n)%kind == e_intrinsic) answer = answer .or. has_other_place(n, term, truth)
+    nodes = known
+  end function is_broken
+
+  function has_other_place(n, term, truth) result(answer)        ! present (a), allocated (a), associated (a). term: 0 or n for a call
+    integer, intent(in) :: n, term
+    logical, intent(in) :: truth
+    logical :: answer
+    integer :: i, dummy, a, s, bits
+    answer = .false.
+    i = node(n)%symbol
+    if (i /= i_allocated .and. i /= i_associated .and. i /= i_present) return
+    if (term == 0) then                              ! perhaps no argument is given
+      if (i /= i_present) return
+      dummy = node(node(node(n)%child)%next)%symbol
+      if (actual_of(dummy) == 0) answer = truth .and. symbol(dummy)%is_optional
+      return
+    end if
+    a = node(node(term)%child)%next
+    if (node(a)%next > 0) return
+    s = 0
+    if (node(a)%kind == e_name) s = node(a)%symbol
+    if (s > 0) then
+      if (.not. has_place(s)) s = 0
+    end if
+    if (s == 0) then
+      if (i == i_present) answer = .not. truth .and. node(a)%kind /= e_member           ! a component is perhaps not allocated
+      return
+    end if
+    if (number(s) == 0) return
+    if (symbol(s)%is_optional .and. (symbol(s)%is_allocatable .or. symbol(s)%is_pointer)) return
+    bits = iand(state(number(s)), place_bits)
+    answer = (bits == is_absent .and. truth) .or. (bits == is_there .and. .not. truth)
+  end function has_other_place
 
   recursive subroutine pass_all_unknown(first, round)
     integer, intent(in) :: first, round
@@ -1472,9 +1667,13 @@ contains
   end function dummy_at
 
   recursive subroutine pass_argument(n, dummy, round)            ! round 1: what is read, 2: what is given a value
-    integer, intent(in) :: n, dummy, round
+    integer, intent(in) :: n, dummy, round           ! 0: for contracts
     integer :: root, k
     logical :: is_free                               ! the variable need not be there
+    if (round == 0) then
+      call bind(dummy, n)
+      return
+    end if
     root = root_of(n)
     if (root == 0 .or. dummy == 0) then
       call pass_unknown(n, round)
@@ -1666,7 +1865,22 @@ contains
     call give_value(a, .not. is_masked .and. (node(b)%rank /= 0 .or. node(a)%rank == 0 .or. &
                                               types(node(b)%type)%base == b_unknown))
     call keep_form(a, value)
+    if (node(b)%kind == e_call .and. node(a)%kind == e_name .and. node(a)%symbol > 0) call use_result(a, b)
   end subroutine follow_assignment
+
+  subroutine use_result(a, b)                        ! a = b()
+    integer, intent(in) :: a, b
+    integer :: object, procedure
+    procedure = 0
+    if (node(b)%symbol > 0) then
+      if (symbol(node(b)%symbol)%kind /= s_unknown) procedure = interface_of(node(b)%symbol)
+    end if
+    if (procedure == 0) return
+    if (symbol(procedure)%arguments < 0) return
+    object = 0
+    if (node(node(b)%child)%kind == e_member) object = node(node(b)%child)%child
+    call use_promises(b, procedure, object, a)
+  end subroutine use_result
 
   function defined_dummy(procedure, place) result(s)
     integer, intent(in) :: procedure, place

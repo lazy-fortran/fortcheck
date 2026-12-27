@@ -4,7 +4,7 @@
 module short_circuit
   use fortran_tokens, only: token, k_integer
   use messages, only: advise
-  use tree, only: node, nodes, e_name, e_unary, e_binary, e_member, e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic
+  use tree, only: node, e_name, e_unary, e_binary, e_member, e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic
   use expressions, only: operator_at, w_not, op_and, op_or, op_equal, op_not_equal, op_less, op_less_equal, op_greater, &
                          op_greater_equal, op_add, op_subtract
   use intrinsics, only: i_allocated, i_associated, i_present, i_len, i_size, i_ubound, i_len_trim
@@ -17,10 +17,11 @@ module short_circuit
 
 contains
 
-  subroutine find_short_circuits()
+  subroutine find_short_circuits(last)               ! last: node. Behind it are contracts, which nothing evaluates
+    integer, intent(in) :: last
     integer :: n, op
     logical :: is_found
-    do n = 1, nodes
+    do n = 1, last
       if (node(n)%kind == e_binary) then
         op = operator_at(node(n)%token)
         is_found = .false.
