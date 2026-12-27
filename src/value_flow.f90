@@ -11,7 +11,7 @@ module value_flow
   use expressions, only: operator_at, w_not, op_and, op_or
   use rule_numbers, only: r_module, r_submodule, r_main_program, r_function_subprogram, r_subroutine_subprogram, &
                           r_separate_module_subprogram, r_module_subprogram_part, r_internal_subprogram_part, r_execution_part, &
-                          r_block, r_if_stmt, r_if_construct, r_if_then_stmt, r_else_if_stmt, r_else_stmt, r_case_construct, &
+                          r_block, r_if_stmt, r_if_construct, r_if_then_stmt, r_else_if_stmt, r_case_construct, &
                           r_case_stmt, r_select_type_construct, r_select_rank_construct, r_type_guard_stmt, &
                           r_select_rank_case_stmt, r_selector, r_do_construct, r_loop_control, r_concurrent_header, &
                           r_concurrent_control, r_forall_construct, r_forall_stmt, r_where_construct, r_where_stmt, &
@@ -34,8 +34,8 @@ module value_flow
   use transfers, only: is_given
   use statements_meaning, only: child_of_kind
   use linear_forms, only: form_record, open_forms
-  use flow_state, only: number, variable_limit, count, own_count, variable, forms_of, state, room, silent, is_dead, kill, &
-                        get_state, set_state, join, join_at, add_from, form_place, facts_place
+  use flow_state, only: number, variable_limit, count, own_count, variable, state, room, silent, is_dead, kill, &
+                        get_state, set_state, join, join_at, add_from, form_place
   use index_flow, only: find_bounds, is_aliased, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, &
                         form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, &
                         learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds

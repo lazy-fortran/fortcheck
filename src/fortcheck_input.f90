@@ -4,7 +4,7 @@ module fortcheck_input
     !! comes from.
     use buffers, only: buffer, open_buffer, put_text
     use fixed_form, only: make_free_form
-    use fortran_tokens, only: k_end, k_name, k_symbol, k_text, read_tokens, spelling, statement, &
+    use fortran_tokens, only: k_end, k_name, k_symbol, read_tokens, spelling, statement, &
         statements, symbol_code, token, tokens
     use fortstd_program, only: job_t, program_result_t, program_run
     use fortstd_status, only: status_t
@@ -165,6 +165,7 @@ contains
             conditional = conditional_lines(text)
             call preprocess(name, options, text, error, status)
             if (.not. status%ok()) return
+            conditional = conditional//conditional_lines_of_others(name, text)
         end if
         if (is_fixed_form(name, text)) then
             call to_buffer(with_end(text), free)
@@ -244,7 +245,7 @@ contains
         first = 1
         do while (first <= len(text))
             behind = first + index(text(first:)//newline, newline)
-            line = adjustl(text(first:min(behind - 2, len(text))))
+            line = trim(adjustl(text(first:min(behind - 2, len(text)))))
             first = behind
             if (index(line, '#') == 1) then
                 line = adjustl(line(2:))
@@ -256,6 +257,31 @@ contains
             end if
         end do
     end function conditional_lines
+
+    function conditional_lines_of_others(name, text) result(lines)
+        !! Of the files that `#include` names. The preprocessor writes each name behind `# 1`.
+        character(len=*), intent(in) :: name, text      !! text: from the preprocessor
+        character(len=:), allocatable :: lines
+        character(len=*), parameter :: start = newline//'# 1 "'
+        character(len=:), allocatable :: file, content
+        type(string_list_t) :: seen
+        type(status_t) :: status
+        integer :: at, found
+
+        lines = ''
+        call seen%push(name)
+        at = 1
+        do
+            found = index(text(at:), start)
+            if (found == 0) exit
+            at = at + found + len(start) - 1
+            file = text(at:at + index(text(at:), '"') - 2)
+            if (index(file, '<') == 1 .or. seen%has(file)) cycle
+            call seen%push(file)
+            call file_read_all(file, content, status)
+            if (status%ok()) lines = lines//conditional_lines(content)
+        end do
+    end function conditional_lines_of_others
 
     subroutine preprocess(name, options, text, error, status)
         character(len=*), intent(in) :: name

@@ -17,8 +17,8 @@
 0. [x] Files in the order of their modules, included files, preprocessor, all mistakes of the language in one run.
 1. [x] Values before use, allocation, pointers, optional arguments and indices, on the new tree. Reported is what is wrong each time it is reached. An index that is only
        wrong for some values, such as `t(n)` when `n` can be 0, belongs to step 4. The old analysis reported it always.
-2. [ ] Ignored status, unreachable code. Aliasing of arguments and module variables is reported, from the effects of all procedures
-       (`src/effects.f90`), also those of other modules.
+2. [x] Ignored status (`src/ignored_status.f90`), unreachable code (`src/unreachable.f90`), aliasing of arguments and module variables from the effects of all
+       procedures (`src/effects.f90`), also those of other modules.
 3. [ ] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use`. fo changes to fortcheck.
 4. [ ] Report of every place that is not proven. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
 5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow.

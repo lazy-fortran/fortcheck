@@ -9,6 +9,9 @@ bounds each time they are reached, or in the first or last round of a loop. Impo
 `i <= n .and. a(i) > 0`, because Fortran may read `a(i)` first.
 Also reported is a variable that a call passes twice, or that the procedure uses directly too, if the procedure changes it: `call push(stack(1))` passes an element, and
 `push` moves `stack` to larger memory before it reads the element.
+A status that nobody looks at is reported too: the variable of `stat=` or `iostat=`, or an argument such as `ierr` or `status`, if nothing reads it before it is lost
+or another status takes its place. A variable whose name begins with `ignored` says that this is meant. Statements behind a `return`, a `stop` or an endless loop are
+reported as unreachable.
 With `--tests`, programs are reported that end without an error whatever happens. Contracts and data races are planned.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.

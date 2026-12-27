@@ -246,6 +246,7 @@ end module m
 => flow.f90:56:19: not allocated here: a
 => flow.f90:58:14: has no value here: b
 => flow.f90:59:15: allocated already: b
+=> flow.f90:60:26: nobody looks at this status: ios
 => flow.f90:62:17: not allocated here: b
 => flow.f90:67:5: not allocated here: d
 => flow.f90:69:5: not allocated here: e
@@ -1145,3 +1146,133 @@ end subroutine fine
 => m.f90:107:18: passed twice, and it can lose its memory there
 => m.f90:108:18: the procedure also uses this variable directly, and it can lose its memory there
 => m.f90:109:24: the procedure also uses this variable directly, and it can lose its memory there
+--- a status that nobody looks at
++++ m.f90
+module work
+  implicit none
+  type :: status_t
+    integer :: code
+  end type status_t
+contains
+  subroutine step(n, ierr)
+    integer, intent(in) :: n
+    integer, intent(out) :: ierr
+    ierr = n
+  end subroutine step
+  subroutine send(n, status)
+    integer, intent(in) :: n
+    type(status_t), intent(out) :: status
+    status%code = n
+  end subroutine send
+  subroutine file_remove(status)
+    type(status_t), intent(out) :: status
+    status%code = 1
+  end subroutine file_remove
+  subroutine count_all(n, total)
+    integer, intent(in) :: n
+    integer, intent(out) :: total
+    total = n
+  end subroutine count_all
+  subroutine lost(a, ierr)
+    real, allocatable, intent(inout) :: a(:)
+    integer, intent(out) :: ierr
+    integer :: ios, memory
+    type(status_t) :: status
+    memory = 0
+    allocate (a(3), stat=memory)
+    open (10, file='x', iostat=ios)
+    read (10, *, iostat=ios) a
+    if (ios /= 0) return
+    call step(1, ierr)
+    a(1) = 2
+    call step(2, ierr)
+    call send(1, status)
+  end subroutine lost
+  subroutine fine(a, ierr, code)
+    real, allocatable, intent(inout) :: a(:)
+    integer, intent(out) :: ierr, code
+    integer :: ios, total, ignored
+    type(status_t) :: status
+    call step(1, ierr)
+    if (size(a) > 1) return
+    call step(2, ierr)
+    call step(3, code)
+    call step(code, code)
+    if (code > 0) call step(4, code)
+    call step(3, ignored)
+    call count_all(1, total)
+    call file_remove(status)
+    read (10, *, iostat=ios) a
+    print *, ios
+    read (10, *, iostat=ios) a
+    if (ios /= 0) print *, 'end'
+  end subroutine fine
+end module work
+=> m.f90:32:26: nobody looks at this status: memory
+=> m.f90:33:32: nobody looks at this status before the next one takes its place: ios
+=> m.f90:36:18: nobody looks at this status before the next one takes its place: ierr
+=> m.f90:39:18: nobody looks at this status: status
+--- statements that no way leads to
++++ s.f90
+subroutine s(n, k)
+  implicit none
+  integer, intent(in) :: n
+  integer, intent(out) :: k
+  integer :: i
+  k = 0
+  do i = 1, n
+    if (i > 2) then
+      cycle
+      k = 1
+    end if
+    select case (i)
+    case (1)
+      exit
+    case default
+      return
+    end select
+    k = 2
+  end do
+  do
+    if (n > k) then
+      stop
+    else
+      error stop
+    end if
+  end do
+  k = 3
+end subroutine s
++++ fine.F90
+subroutine fine(n, k)
+  implicit none
+  integer, intent(in) :: n
+  integer, intent(out) :: k
+  k = 0
+  select case (n)
+  case (1)
+    return
+  case (2)
+    goto 10
+  end select
+  outer: block
+    if (n > 5) exit outer
+    return
+  end block outer
+  do
+    k = k + 1
+    if (k > n) exit
+  end do
+  do while (k > 3)
+    return
+  end do
+  goto 20
+10 k = 1
+20 continue
+#ifndef FAST
+  return
+#endif
+  k = 7
+end subroutine fine
+=> s.f90:10:7: no way leads here: k
+=> s.f90:18:5: no way leads here: k
+=> s.f90:27:3: no way leads here: k
