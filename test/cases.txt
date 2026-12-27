@@ -808,7 +808,7 @@ module solver
   use meshes, only: create
   implicit none
 end module solver
-module helpers
+module test_helpers
   use, intrinsic :: iso_c_binding, only: c_int
   implicit none
   interface report
@@ -862,13 +862,13 @@ contains
     if (n < 0) stop 2
     checked = n
   end function checked
-end module helpers
-submodule (helpers) helpers_text
+end module test_helpers
+submodule (test_helpers) test_helpers_text
 contains
   module procedure finish
     if (n > 0) stop 1
   end procedure finish
-end submodule helpers_text
+end submodule test_helpers_text
 program stop_number
   implicit none
   stop 3
@@ -892,28 +892,28 @@ program abort_it
   call abort()
 end program abort_it
 program generic
-  use helpers, only: report
+  use test_helpers, only: report
   implicit none
   call report(1)
 end program generic
 program bound
-  use helpers, only: suite
+  use test_helpers, only: suite
   implicit none
   type(suite) :: s
   call s%end()
 end program bound
 program c_exit
-  use helpers, only: leave
+  use test_helpers, only: leave
   implicit none
   call leave(1)
 end program c_exit
 program submodule_text
-  use helpers, only: finish
+  use test_helpers, only: finish
   implicit none
   call finish(1)
 end program submodule_text
 program passed
-  use helpers, only: run
+  use test_helpers, only: run
   implicit none
   call run(inner)
   contains
@@ -922,7 +922,7 @@ program passed
   end subroutine inner
 end program passed
 program by_function
-  use helpers, only: checked
+  use test_helpers, only: checked
   implicit none
   print *, checked(1)
 end program by_function
@@ -952,18 +952,18 @@ program exit_zero
   call exit(0)
 end program exit_zero
 program other_generic
-  use helpers, only: report
+  use test_helpers, only: report
   implicit none
   call report('a')
 end program other_generic
 program other_binding
-  use helpers, only: suite
+  use test_helpers, only: suite
   implicit none
   type(suite) :: s
   call s%show()
 end program other_binding
 program c_function
-  use helpers, only: wait_for
+  use test_helpers, only: wait_for
   implicit none
   call wait_for(1)
 end program c_function
