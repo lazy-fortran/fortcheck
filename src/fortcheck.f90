@@ -202,7 +202,7 @@ contains
         mistake%message%reason = line
         if (second > 0) mistake%message%reason = line(:second - 1)
         if (index(line, 'declared') > 0 .or. index(line, 'component') > 0 .or. index(line, 'no type') > 0 .or. &
-            index(line, 'dummy argument') > 0) then
+            index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0) then
             second = verify(to_lower(mistake%text)//' ', 'abcdefghijklmnopqrstuvwxyz0123456789_')
             if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
         end if
