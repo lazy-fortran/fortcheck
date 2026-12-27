@@ -999,3 +999,149 @@ end program only_library
 => m.f90:172:9: ends without an error in all cases: hidden
 => m.f90:178:9: ends without an error in all cases: never_called
 => m.f90:186:9: ends without an error in all cases: only_library
+--- one variable under two names
++++ m.f90
+module work
+  implicit none
+  integer :: total = 0
+  integer, allocatable :: stack(:)
+  type box
+    real :: a(10) = 0, b(10) = 0
+    real, pointer :: p(:) => null()
+    integer :: n = 0
+  end type box
+contains
+  subroutine scale(x, y)
+    real, intent(inout) :: x(:)
+    real, intent(in) :: y(:)
+    x = 2*y
+  end subroutine scale
+  subroutine scale_all(x, y)
+    real, intent(inout) :: x(:)
+    real, intent(in) :: y(:)
+    call scale(x, y)
+  end subroutine scale_all
+  subroutine old(n, x, y)
+    integer, intent(in) :: n
+    real, intent(inout) :: x(n)
+    real, intent(in) :: y(n)
+    x = 2*y
+  end subroutine old
+  subroutine add(list, n)
+    integer, allocatable, intent(inout) :: list(:)
+    integer, intent(in) :: n
+    list = [list, 0]
+    list(size(list)) = n
+  end subroutine add
+  subroutine add_first(list, n)
+    integer, allocatable, intent(inout) :: list(:)
+    integer, intent(in) :: n
+    integer :: own
+    own = n
+    list = [list, own]
+  end subroutine add_first
+  recursive subroutine nothing_twice(x, y, depth)
+    real, intent(out) :: x, y
+    integer, intent(in) :: depth
+    integer :: next
+    x = 1
+    y = 2
+    next = depth + 1
+    if (depth < 3) call nothing_twice(x, y, next)
+  end subroutine nothing_twice
+  subroutine reset(b, n)
+    type(box), intent(out) :: b
+    integer, intent(in) :: n
+    b%a = n
+  end subroutine reset
+  subroutine push(n)
+    integer, intent(in) :: n
+    stack = [stack, 0]
+    stack(size(stack)) = n
+  end subroutine push
+  subroutine push_all(n)
+    integer, intent(in) :: n
+    integer :: i
+    do i = 1, 3
+      print *, n
+      call push(i)
+    end do
+  end subroutine push_all
+  subroutine shift(x, y)
+    real, intent(inout) :: x(:)
+    real, intent(in) :: y(:)
+    integer :: i
+    do i = 2, size(x)
+      x(i) = y(i - 1)
+    end do
+  end subroutine shift
+  subroutine count_up(n)
+    integer, intent(in) :: n
+    total = total + 1
+    if (n > 3) total = 0
+  end subroutine count_up
+  subroutine only_reads(x, y)
+    real, intent(in) :: x(:), y(:)
+    print *, x, y
+  end subroutine only_reads
+  subroutine sizes(x, y)
+    real, intent(inout) :: x(:)
+    real, intent(in) :: y(:)
+    x = size(y)
+  end subroutine sizes
+  subroutine with_value(n, m)
+    integer, intent(out) :: n
+    integer, value :: m
+    n = m
+  end subroutine with_value
+end module work
+subroutine hits(a, i, b, list)
+  use work
+  implicit none
+  real, intent(inout) :: a(10, 10)
+  integer, intent(in) :: i
+  type(box), intent(inout) :: b
+  integer, allocatable, intent(inout) :: list(:)
+  call shift(a(:, 1), a(:, 1))
+  call shift(a(:, i), a(:, i))
+  call shift(b%a, b%a)
+  call count_up(total)
+  call add(list, list(1))
+  call reset(b, b%n)
+  call push(stack(i))
+  call push_all(n=stack(1))
+end subroutine hits
+subroutine fine(a, i, b, list)
+  use work
+  implicit none
+  real, intent(inout) :: a(10, 10)
+  integer, intent(in) :: i
+  type(box), intent(inout) :: b
+  integer, allocatable, intent(inout) :: list(:)
+  integer :: n
+  real :: unused
+  call shift(a(:, 1), a(:, 2))
+  call shift(a(:, i), (a(:, i)))
+  call scale_all(b%a, b%a)
+  call old(10, a, a(1, 2))
+  call count_up((total))
+  call count_up(i)
+  call only_reads(b%a, b%a)
+  call sizes(b%a, b%a)
+  n = 1
+  call with_value(n, n)
+  call shift(b%p, b%a)
+  call add(list, (list(1)))
+  call add_first(list, list(1))
+  call nothing_twice(unused, unused, 1)
+  call push(list(1))
+  call push((stack(1)))
+end subroutine fine
+=> m.f90:102:24: passed twice, and it changes there
+=> m.f90:103:24: passed twice, and it changes there
+=> m.f90:104:20: passed twice, and it changes there
+=> m.f90:105:17: the procedure also uses this variable directly, and it changes there: total
+=> m.f90:106:22: passed twice, and it can lose its memory there
+=> m.f90:107:18: passed twice, and it can lose its memory there
+=> m.f90:108:18: the procedure also uses this variable directly, and it can lose its memory there
+=> m.f90:109:24: the procedure also uses this variable directly, and it can lose its memory there

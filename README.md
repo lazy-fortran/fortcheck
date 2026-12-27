@@ -7,6 +7,8 @@ Finds errors in Fortran programs before they run: memory, indices, aliasing, dat
 value and memory, pointers and optional arguments that are not there are found, if the use is wrong on every way that leads to it. Indices are found that are outside the
 bounds each time they are reached, or in the first or last round of a loop. Imported names that nothing needs are reported as advice, and so are conditions such as
 `i <= n .and. a(i) > 0`, because Fortran may read `a(i)` first.
+Also reported is a variable that a call passes twice, or that the procedure uses directly too, if the procedure changes it: `call push(stack(1))` passes an element, and
+`push` moves `stack` to larger memory before it reads the element.
 With `--tests`, programs are reported that end without an error whatever happens. Contracts and data races are planned.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.

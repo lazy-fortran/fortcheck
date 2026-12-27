@@ -28,7 +28,7 @@ module fortcheck
         character(len=:), allocatable :: reason
         character(len=:), allocatable :: source         !! the line
         logical :: is_advice = .false.                  !! no mistake, but better changed
-        character(len=:), allocatable :: rule           !! of an advice: unused-import, short-circuit or cannot-fail
+        character(len=:), allocatable :: rule           !! of an advice: unused-import, short-circuit, cannot-fail or aliasing
     end type message_t
 
     type :: mistake_t
