@@ -528,3 +528,142 @@ contains
 end module numbers
 => lost.f90:4:13: not declared: missing
 => lost.f90:7:24: not in this module
+--- imported names that nothing needs
++++ m.f90
+module m
+  implicit none
+  integer, parameter :: a = 1, b = 2, c = 3, d = 4, e = 5
+  type :: t
+    integer :: x = 0
+  end type t
+  interface operator(+)
+    module procedure join
+  end interface
+  interface operator(.with.)
+    module procedure join
+  end interface
+contains
+  elemental function join(x, y) result(z)
+    type(t), intent(in) :: x, y
+    type(t) :: z
+    z%x = x%x + y%x
+  end function join
+end module m
+module closed
+  use m, only: a, b
+  implicit none
+  private
+  public :: b, k
+  integer, parameter :: k = 1
+end module closed
+module first
+  use m, only: a, b, &
+    c, d
+  implicit none
+  private
+  integer, parameter, public :: k = c
+contains
+  type(t) function f(x)
+    use m, only: t, operator(+), operator(.with.)
+    type(t), intent(in) :: x
+    f = x .with. x
+  end function f
+  subroutine s(n)
+    integer, intent(out) :: n
+    n = 1
+    block
+      use m, only: a, five => e
+      n = n + a
+    end block
+  end subroutine s
+end module first
+=> m.f90:21:16: imported and never used: a
+=> m.f90:28:19: imported and never used: b
+=> m.f90:29:8: imported and never used: d
+=> m.f90:35:21: imported and never used: operator(+)
+=> m.f90:43:23: imported and never used: five
+--- imported names that can be needed
++++ m.f90
+module m
+  implicit none
+  integer, parameter :: a = 1, b = 2, c = 3
+  interface assignment(=)
+    module procedure set
+  end interface
+contains
+  elemental subroutine set(x, y)
+    logical, intent(out) :: x
+    integer, intent(in) :: y
+    x = y > 0
+  end subroutine set
+end module m
+module gives
+  use m, only: a, assignment(=)
+  implicit none
+end module gives
+module parent
+  use m, only: a, b
+  implicit none
+  private
+  interface
+    module subroutine s(n)
+      integer, intent(out) :: n
+    end subroutine s
+  end interface
+end module parent
+submodule (parent) child
+  implicit none
+contains
+  module subroutine s(n)
+    integer, intent(out) :: n
+    n = a + b
+  end subroutine s
+end submodule child
+module lonely
+  use m, only: c
+  implicit none
+  private
+  interface
+    module subroutine s(n)
+      integer, intent(out) :: n
+    end subroutine s
+  end interface
+end module lonely
+subroutine parallel(n)
+  use m, only: a, b, assignment(=)
+  implicit none
+  integer, intent(inout) :: n
+  !$ n = a
+  !$omp parallel num_threads(b)
+  n = n + 1
+  !$omp end parallel
+end subroutine parallel
+subroutine reads()
+  use m, only: a
+  implicit none
+  include 'not_here.inc'
+end subroutine reads
+subroutine kinds()
+  use iso_c_binding, only: c_long, c_char, c_double
+  implicit none
+  print *, 1_c_long, c_char_'a', 1.0_c_double
+end subroutine kinds
++++ n.F90
+subroutine depends(n)
+  use m, only: a, b
+  implicit none
+  integer, intent(out) :: n
+  n = 0
+#ifdef SPECIAL
+  n = a
+#endif
+end subroutine depends
++++ o.f90
+subroutine other(n)
+  use m, only: a
+  implicit none
+  integer, intent(out) :: n
+  n = 0
+end subroutine other
+=> n.F90:2:19: imported and never used: b
+=> o.f90:2:16: imported and never used: a

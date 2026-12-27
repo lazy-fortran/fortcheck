@@ -2,6 +2,7 @@ module fortcheck_worker
     !! One run of the front end. It ends the program at the first mistake, so it
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
+    use fortcheck_input, only: FILE_START, LEFT_OUT
     use fortran_tokens, only: add_gap, spelling
     use fortstd_program, only: program_arguments
     use fortstd_status, only: status_t
@@ -11,6 +12,7 @@ module fortcheck_worker
     use messages, only: is_limited, is_repeated
     use names, only: enter_text
     use program_units, only: find_meaning, open_meaning
+    use unused_names, only: find_unused_names, open_name
     use value_flow, only: find_value_mistakes
     implicit none
     private
@@ -28,6 +30,7 @@ contains
         integer, intent(in) :: first
         type(string_list_t) :: arguments
         type(status_t) :: status
+        type(open_name), allocatable :: open_names(:)
         integer :: gap(2), i, k
 
         call program_arguments(arguments)
@@ -50,37 +53,69 @@ contains
         call open_meaning()
         call read_program()
         call find_meaning(1)
-        if (arguments%n == first) call find_value_mistakes(names_for_openmp())
+        if (arguments%n == first) then
+            call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
+            call find_value_mistakes(open_names%name)
+            call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', LEFT_OUT], open_names)
+            call find_unused_names(open_names)
+        end if
         stop
     end subroutine run_worker
 
-    function names_for_openmp() result(names)
+    subroutine find_open_names(starts, names)
         !! In lines such as `!$ x = 1`, which are comments for the front end.
-        integer, allocatable :: names(:)
+        character(len=3), intent(in) :: starts(:)       !! with lower case letters. A digit counts as a blank
+        type(open_name), allocatable, intent(out) :: names(:)
+        type(open_name), allocatable :: larger(:)
         character(len=:), allocatable :: text
-        integer :: line, behind, first, length, name
+        character(len=3) :: start
+        integer :: line, behind, first, length, count, file, i
 
-        allocate (names(0))
+        allocate (names(1000))
+        count = 0
+        file = 1                                        ! number of the first name of this file
         line = 1
         do while (line <= len(input))
             behind = index(input(line:), achar(10))
             if (behind == 0) behind = len(input) - line + 2
             behind = line + behind
-            text = adjustl(input(line:behind - 2))
+            if (input(line:min(line + 2, len(input))) == FILE_START) then
+                do i = file, count
+                    if (names(i)%behind == 0) names(i)%behind = line
+                end do
+                file = count + 1
+            end if
+            first = line
             line = behind
+            text = adjustl(input(first:behind - 2))
             if (len(text) < 3) cycle
-            if (index('!cC*', text(1:1)) == 0 .or. text(2:2) /= '$' .or. index(' &0123456789', text(3:3)) == 0) cycle
-            text = to_lower(text(3:))//' '
-            first = scan(text, letters)
-            do while (first > 0)
-                length = verify(text(first:), letters//'0123456789_') - 1
-                call enter_text(spelling, text(first:first + length - 1), name)
-                names = [names, name]
-                text = text(first + length:)
-                first = scan(text, letters)
+            if (index('!cC*', text(1:1)) == 0) cycle
+            text = to_lower(text)//' '
+            start = '!'//text(2:3)
+            if (index('0123456789', text(3:3)) > 0) start(3:3) = ' '
+            if (all(starts /= start)) cycle
+            i = 3
+            do while (i <= len(text))
+                length = verify(text(i:), letters//'0123456789_') - 1
+                if (length > 0 .and. index(letters, text(i:i)) > 0) then
+                    if (count == size(names)) then
+                        allocate (larger(2*count))
+                        larger(:count) = names
+                        call move_alloc(larger, names)
+                    end if
+                    count = count + 1
+                    names(count) = open_name(0, first, behind)
+                    if (start == LEFT_OUT) names(count)%behind = 0      ! up to the end of the file
+                    call enter_text(spelling, text(i:i + length - 1), names(count)%name)
+                end if
+                i = i + max(length, 1)
             end do
         end do
-    end function names_for_openmp
+        do i = file, count
+            if (names(i)%behind == 0) names(i)%behind = len(input) + 1
+        end do
+        names = names(:count)
+    end subroutine find_open_names
 
     integer function next_input_byte() result(byte)
         byte = -1
