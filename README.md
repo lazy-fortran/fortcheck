@@ -12,7 +12,12 @@ Also reported is a variable that a call passes twice, or that the procedure uses
 A status that nobody looks at is reported too: the variable of `stat=` or `iostat=`, or an argument such as `ierr` or `status`, if nothing reads it before it is lost
 or another status takes its place. A variable whose name begins with `ignored` says that this is meant. Statements behind a `return`, a `stop` or an endless loop are
 reported as unreachable.
-With `--tests`, programs are reported that end without an error whatever happens. Data races are planned.
+With `--tests`, programs are reported that end without an error whatever happens.
+
+Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
+`atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
+the loop variable or on the variable itself, such as `if (i == 1)`, is not reported, nor is a race between a write and a read. Fixed form, `target` and
+`do concurrent` are open.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 
