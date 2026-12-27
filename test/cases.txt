@@ -667,3 +667,18 @@ subroutine other(n)
 end subroutine other
 => n.F90:2:19: imported and never used: b
 => o.f90:2:16: imported and never used: a
+--- imported names beside mistakes
++++ m.f90
+module m
+  implicit none
+  integer, parameter :: a = 1, b = 2, c = 3
+end module m
+subroutine s()
+  use m, only: a, b, c
+  implicit none
+  x = a
+  if (b) stop
+end subroutine s
+=> m.f90:6:22: imported and never used: c
+=> m.f90:8:3: not declared: x
+=> m.f90:9:7: needs a logical value
