@@ -5,7 +5,8 @@ Finds errors in Fortran programs before they run: memory, indices, aliasing, dat
 
 **State:** the rules of the language are checked, for files that belong together and with all mistakes in one run. In a program without such mistakes, variables without a
 value and memory, pointers and optional arguments that are not there are found, if the use is wrong on every way that leads to it. Indices are found that are outside the
-bounds each time they are reached, or in the first or last round of a loop. Contracts and data races are planned.
+bounds each time they are reached, or in the first or last round of a loop. Imported names that nothing needs are reported as advice, and so are conditions such as
+`i <= n .and. a(i) > 0`, because Fortran may read `a(i)` first. Contracts and data races are planned.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 

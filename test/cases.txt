@@ -508,6 +508,7 @@ contains
     print *, sum(x(1:n))
   end subroutine sum_of
 end module m
+=> inside.f90:24:28: can be read although the condition in front of it is false: u
 --- names of an intrinsic module stay known behind a mistake in a use statement
 +++ lost.f90
 module generated
@@ -717,3 +718,78 @@ subroutine other(i)
   i = j
 end subroutine other
 => c.f90:4:7: not declared: j
+--- conditions that rely on the order
++++ m.f90
+module m
+  implicit none
+  type t
+    integer, allocatable :: buf(:)
+    integer :: n = 0, pos = 0
+    type(t), pointer :: next => null()
+  end type t
+contains
+  logical function given(x)
+    integer, optional, intent(in) :: x
+    given = present(x)
+  end function given
+  subroutine hits(v, i, n, a, opt, p, self, m, ok)
+    character(len=*), intent(in) :: v
+    integer, intent(in) :: i, n
+    integer, allocatable, intent(in) :: a(:)
+    integer, optional, intent(in) :: opt
+    type(t), pointer, intent(in) :: p
+    type(t), intent(in) :: self, m(:)
+    logical, intent(inout) :: ok
+    if (len(v) >= 7 .and. v(1:7) == 'lstset:') ok = .true.
+    do while (i <= n .and. v(i:i) /= ' ')
+      ok = .true.
+    end do
+    if (allocated(a) .and. a(1) > 0) ok = .true.
+    if (associated(p) .and. p%n == 3) ok = .true.
+    if (associated(p) .and. associated(p%next)) ok = .true.
+    if (present(opt) .and. opt > 0) ok = .true.
+    if (len(v) == 0 .or. v(1:1) == ' ') ok = .true.
+    if (.not. (i > n .or. v(i:i) == ':')) ok = .true.
+    if (allocated(self%buf) .and. self%buf(1) > 0) ok = .true.
+    if (self%pos <= self%n .and. self%buf(self%pos) == 3) ok = .true.
+    if (ok) ok = size(a) > 0 .and. a(1) > 0
+    if (i > 0 .and. v(i:i) == ' ') ok = .true.
+    if (i + 1 <= n .and. ok .and. a(i + 1) > 0) ok = .true.
+  end subroutine hits
+  subroutine fine(v, w, i, n, a, opt, p, self, m, ok, x)
+    character(len=*), intent(in) :: v, w
+    integer, intent(in) :: i, n
+    integer, allocatable, intent(in) :: a(:)
+    integer, optional, intent(in) :: opt
+    type(t), pointer, intent(in) :: p
+    type(t), intent(in) :: self, m(:)
+    real, intent(in) :: x
+    logical, intent(inout) :: ok
+    if (len_trim(v) > 0 .and. n < len(w)) ok = .true.
+    if (len(v) >= 1 .and. len_trim(v) > 0) ok = .true.
+    if (len(v) >= 2 .and. w(1:2) == 'ab') ok = .true.
+    ok = (i >= 65 .and. i <= 90) .or. (i >= 97 .and. i <= 122)
+    if (self%pos <= self%n .and. given(self%n)) ok = .true.
+    if (.not. allocated(self%buf) .or. self%n <= 0) ok = .true.
+    if (x < 0.0 .or. any(a < 0) .or. all(a == 0)) ok = .true.
+    if (n < 0 .or. abs(x - real(n)) > 0.25) ok = .true.
+    if (present(opt)) ok = ok .and. opt > 0
+    if (present(opt) .and. given(opt)) ok = .true.
+    if (.not. allocated(m(i)%buf) .or. .not. associated(m(i)%next)) ok = .true.
+    if (associated(p) .and. .not. associated(p, self%next)) ok = .true.
+    if (i > n .and. v(i:i) == ' ') ok = .true.
+  end subroutine fine
+end module m
+=> m.f90:21:27: can be read although the condition in front of it is false: v
+=> m.f90:22:28: can be read although the condition in front of it is false: v
+=> m.f90:25:28: can be read although the condition in front of it is false: a
+=> m.f90:26:29: can be read although the condition in front of it is false: p
+=> m.f90:27:40: can be read although the condition in front of it is false: p
+=> m.f90:28:28: can be read although the condition in front of it is false: opt
+=> m.f90:29:26: can be read although the condition in front of it is false: v
+=> m.f90:30:27: can be read although the condition in front of it is false: v
+=> m.f90:31:35: can be read although the condition in front of it is false: self
+=> m.f90:32:34: can be read although the condition in front of it is false: self
+=> m.f90:33:36: can be read although the condition in front of it is false: a
+=> m.f90:34:21: can be read although the condition in front of it is false: v
+=> m.f90:35:35: can be read although the condition in front of it is false: a

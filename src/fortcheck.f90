@@ -27,6 +27,7 @@ module fortcheck
         character(len=:), allocatable :: reason
         character(len=:), allocatable :: source         !! the line
         logical :: is_advice = .false.                  !! no mistake, but better changed
+        character(len=:), allocatable :: rule           !! of an advice: unused-import or short-circuit
     end type message_t
 
     type :: mistake_t
@@ -290,6 +291,11 @@ contains
         if (second > 0) mistake%text = line(second + 2:)
         mistake%message%reason = line
         if (second > 0) mistake%message%reason = line(:second - 1)
+        mistake%message%rule = ''
+        if (line(1:1) == '[') then
+            mistake%message%rule = line(2:index(line, ']') - 1)
+            mistake%message%reason = mistake%message%reason(index(line, ']') + 2:)
+        end if
         if (index(line, 'declared') > 0 .or. index(line, 'component') > 0 .or. index(line, 'no type') > 0 .or. &
             index(line, 'dummy argument') > 0 .or. index(line, 'needs an intent') > 0 .or. &
             mistake%kind == 'v' .or. mistake%kind == 'u') then
@@ -389,7 +395,9 @@ contains
 
         text = message%file//':'//str(message%line)
         if (message%column > 0) text = text//':'//str(message%column)
-        text = text//trim(merge(': advice:', ': error: ', message%is_advice))//' '//message%reason//newline
+        text = text//trim(merge(': advice:', ': error: ', message%is_advice))//' '//message%reason
+        if (message%is_advice) text = text//' ['//message%rule//']'
+        text = text//newline
         if (len(message%source) == 0) return
         number = str(message%line)
         text = text//'  '//number//' | '//message%source//newline

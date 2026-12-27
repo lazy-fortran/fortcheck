@@ -143,7 +143,7 @@ contains
       is_for_nobody = .not. is_for_others(name, unit)
       if (is_for_nobody .and. name <= size(newest_open)) is_for_nobody = .not. is_open(newest_open(name), unit, list)
       if (is_for_nobody) then
-        if (.not. is_needed(name, t, unit)) call advise(t, 'imported and never used')
+        if (.not. is_needed(name, t, unit)) call advise(t, '[unused-import] imported and never used')
       end if
       child = node(child)%next
     end do
