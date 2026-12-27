@@ -4,12 +4,13 @@ module fortcheck_input
     !! comes from.
     use buffers, only: buffer, open_buffer, put_text
     use fixed_form, only: make_free_form
+    use included_files, only: replace_includes
     use fortran_tokens, only: k_end, k_name, k_symbol, read_tokens, spelling, statement, &
         statements, symbol_code, token, tokens
     use fortstd_program, only: job_t, program_result_t, program_run
     use fortstd_status, only: status_t
-    use fortstd_string, only: builder_t, ends_with, replace_all, str, string_list_t, to_lower
-    use fortstd_system, only: file_exists, file_read_all
+    use fortstd_string, only: builder_t, ends_with, replace_all, string_list_t, to_lower
+    use fortstd_system, only: file_read_all
     use names, only: enter_text, open_names
     implicit none
     private
@@ -33,9 +34,8 @@ module fortcheck_input
         logical :: is_done = .false.
     end type source_t
 
-    integer, parameter :: include_depth = 20
     character(len=1), parameter :: newline = achar(10)
-    integer :: w_include, w_module, w_procedure, w_submodule, w_use
+    integer :: w_module, w_procedure, w_submodule, w_use
 
 contains
 
@@ -117,7 +117,6 @@ contains
 
     subroutine enter_words()
         call open_names(spelling)
-        call enter_text(spelling, 'include', w_include)
         call enter_text(spelling, 'module', w_module)
         call enter_text(spelling, 'procedure', w_procedure)
         call enter_text(spelling, 'submodule', w_submodule)
@@ -156,6 +155,9 @@ contains
         type(status_t), intent(out) :: status
         type(buffer) :: free
         character(len=:), allocatable :: conditional
+        character(len=longest(options%folders)) :: folders(options%folders%n)
+        logical :: is_fixed
+        integer :: i
 
         conditional = ''
         error = ''
@@ -167,14 +169,27 @@ contains
             if (.not. status%ok()) return
             conditional = conditional//conditional_lines_of_others(name, text)
         end if
-        if (is_fixed_form(name, text)) then
+        is_fixed = is_fixed_form(name, text)
+        if (is_fixed) then
             call to_buffer(with_end(text), free)
             call make_free_form(free)
             text = to_text(free)
         end if
-        text = replace_includes(name, options, text, 1)
+        do i = 1, size(folders)
+            folders(i) = options%folders%items(i)%s
+        end do
+        call replace_includes(name, folders, is_fixed, 1, text)
         if (len(conditional) > 0) text = conditional//'# 1 "'//name//'"'//newline//text
     end subroutine read_source
+
+    pure integer function longest(list)
+        type(string_list_t), intent(in) :: list
+        integer :: i
+        longest = 1
+        do i = 1, list%n
+            longest = max(longest, len(list%items(i)%s))
+        end do
+    end function longest
 
     subroutine read_file(name, options, text, status)
         character(len=*), intent(in) :: name
@@ -327,67 +342,6 @@ contains
         error = error(:index(error//newline, newline) - 1)
         if (error == '') error = 'the preprocessor failed'
     end subroutine preprocess
-
-    recursive function replace_includes(name, options, text, depth) result(whole)
-        !! A line whose file is not found stays. The front end then leaves open what it declares.
-        character(len=*), intent(in) :: name, text
-        type(input_options_t), intent(in) :: options
-        integer, intent(in) :: depth
-        character(len=:), allocatable :: whole
-        character(len=:), allocatable :: line, file, included
-        type(builder_t) :: result
-        type(status_t) :: status
-        integer :: first, behind, number
-
-        whole = text
-        if (depth > include_depth .or. index(to_lower(text), 'include') == 0) return
-        first = 1
-        number = 0
-        do while (first <= len(text))
-            behind = index(text(first:), newline)
-            if (behind == 0) behind = len(text) - first + 2
-            behind = first + behind - 1
-            line = text(first:behind - 1)
-            first = behind + 1
-            number = number + 1
-            file = ''
-            if (index(adjustl(to_lower(line)), 'include') == 1) file = included_file(name, options, line)
-            if (len(file) > 0) then
-                call file_read_all(file, included, status)
-                if (status%ok()) then
-                    call result%add('# 1 "'//file//'"'//newline)
-                    call result%add(replace_includes(file, options, with_end(included), depth + 1))
-                    call result%add('# '//str(number + 1)//' "'//name//'"'//newline)
-                    cycle
-                end if
-            end if
-            call result%add(line//newline)
-        end do
-        whole = result%str()
-    end function replace_includes
-
-    function included_file(name, options, line) result(file)
-        !! Beside the file with the line, then in the folders of the options. Empty if not found.
-        character(len=*), intent(in) :: name, line
-        type(input_options_t), intent(in) :: options
-        character(len=:), allocatable :: file
-        character(len=:), allocatable :: wanted
-        integer :: first, last, i
-
-        file = ''
-        first = scan(line, '''"')
-        if (first == 0) return
-        last = index(line(first + 1:), line(first:first))
-        if (last < 2) return
-        wanted = line(first + 1:first + last - 1)
-        file = name(:scan(name, '/\', back=.true.))//wanted
-        if (file_exists(file)) return
-        do i = 1, options%folders%n
-            file = options%folders%items(i)%s//'/'//wanted
-            if (file_exists(file)) return
-        end do
-        file = ''
-    end function included_file
 
     pure function with_end(text) result(whole)
         character(len=*), intent(in) :: text

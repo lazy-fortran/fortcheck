@@ -2066,3 +2066,17 @@ end module steps
 => steps.f90:9:10: goes through memory in steps, faster as an outer loop: j
 => steps.f90:14:10: goes through memory in steps, faster as an outer loop: j
 => steps.f90:51:12: goes through memory in steps, faster as an outer loop: j
+--- a file in fixed form that a file in fixed form includes
++++ p.f
+      SUBROUTINE FIXED(A)
+      IMPLICIT NONE
+      INCLUDE 'fixed.inc'
+      A = B
+      END
++++ fixed.inc
+c     which the letter in column 1 makes a comment
+      INTEGER A
+      INTENT(INOUT) A
+      LOGICAL
+     1  B
+=> p.f:4:7: the types do not fit together
