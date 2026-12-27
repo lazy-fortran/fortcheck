@@ -18,6 +18,7 @@ module fortcheck
         integer :: limit = 20                           !! mistakes
         character(len=:), allocatable :: program        !! that calls `run_worker` with the name of a file and gaps
         type(string_list_t) :: arguments                !! in front of them
+        logical :: are_tests = .false.                  !! the programs. Advice about those that cannot fail
     end type check_options_t
 
     type :: message_t
@@ -27,7 +28,7 @@ module fortcheck
         character(len=:), allocatable :: reason
         character(len=:), allocatable :: source         !! the line
         logical :: is_advice = .false.                  !! no mistake, but better changed
-        character(len=:), allocatable :: rule           !! of an advice: unused-import or short-circuit
+        character(len=:), allocatable :: rule           !! of an advice: unused-import, short-circuit or cannot-fail
     end type message_t
 
     type :: mistake_t
@@ -240,6 +241,7 @@ contains
             if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
             if (state /= 0 .or. .not. is_right) return
             mistake%message%is_advice = mistake%kind == 'u'
+            if (mistake%message%rule == 'cannot-fail' .and. .not. options%are_tests) cycle
             if (mistake%message%is_advice .or. count(.not. messages%is_advice) < options%limit) &
                 messages = [messages, mistake%message]
         end do

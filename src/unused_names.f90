@@ -14,7 +14,7 @@ module unused_names
   use shared_names, only: generic_name
   implicit none
   private
-  public :: find_unused_names, open_name
+  public :: find_unused_names, open_name, newest_open, is_open
 
   type :: open_name                                  ! in a line that nobody reads here
     integer :: name, place, behind                   ! where in the input it counts
