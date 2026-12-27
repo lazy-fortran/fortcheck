@@ -501,3 +501,23 @@ contains
     print *, sum(x(1:n))
   end subroutine sum_of
 end module m
+--- names of an intrinsic module stay known behind a mistake in a use statement
++++ lost.f90
+module generated
+  implicit none
+  private
+  public :: missing
+end module generated
+module face
+  use generated, only: missing
+end module face
+module numbers
+contains
+  function no_number() result(x)
+    use, intrinsic :: ieee_arithmetic, only: ieee_quiet_nan, ieee_value
+    real :: x
+    x = ieee_value(1.0, ieee_quiet_nan)
+  end function no_number
+end module numbers
+=> lost.f90:4:13: not declared: missing
+=> lost.f90:7:24: not in this module
