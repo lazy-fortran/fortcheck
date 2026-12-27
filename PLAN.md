@@ -15,8 +15,8 @@
 ## Steps
 
 0. [x] Files in the order of their modules, included files, preprocessor, all mistakes of the language in one run.
-1. [ ] Values before use, allocation, indices, on the new tree. Values, allocation, pointers and optional arguments are followed. Indices are missing. Done when the test programs of the old analysis give the old findings, or a difference is
-       explained as an error of the old one.
+1. [x] Values before use, allocation, pointers, optional arguments and indices, on the new tree. Reported is what is wrong each time it is reached. An index that is only
+       wrong for some values, such as `t(n)` when `n` can be 0, belongs to step 4. The old analysis reported it always.
 2. [ ] Aliasing of arguments and module variables, ignored status, unreachable code, summaries across modules.
 3. [ ] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use`. fo changes to fortcheck.
 4. [ ] Report of every place that is not proven. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
