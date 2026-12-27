@@ -12,6 +12,9 @@ Also reported is a variable that a call passes twice, or that the procedure uses
 A status that nobody looks at is reported too: the variable of `stat=` or `iostat=`, or an argument such as `ierr` or `status`, if nothing reads it before it is lost
 or another status takes its place. A variable whose name begins with `ignored` says that this is meant. Statements behind a `return`, a `stop` or an endless loop are
 reported as unreachable.
+An integer beyond the range of its kind is reported if it is so each time, or in the first or last round of a loop. 64-bit integers are not checked.
+A pointer is reported that is used after its memory was given back with another pointer, with the variable itself or at the end of a `block`, and one that a caller can
+still see when the variable it points to ends with the procedure.
 With `--tests`, programs are reported that end without an error whatever happens.
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
@@ -60,7 +63,7 @@ every way that leads to it.
 
 With `--strict`, every place is reported that is not proven to be right: indices, substrings, memory, contracts, values that are given on some ways only, and
 procedures with `goto` or `entry`. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
-value, values that other procedures have to give, overflow, and the lifetime of pointers. So a program without a report is not proven to be safe.
+value, values that other procedures have to give, overflow, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
 
 [Safe Fortran](https://github.com/lazy-fortran/standard/blob/main/docs/safe-fortran.md) defines rules, levels and contracts, [PLAN.md](PLAN.md) the order of work and the
 [design of the toolchain](https://github.com/lazy-fortran/.github/blob/main/TOOLCHAIN.md) the borders to the other projects.

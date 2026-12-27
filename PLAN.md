@@ -22,9 +22,11 @@
 3. [x] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use` (`src/contract_terms.f90`). Reported is what is broken each time.
 4. [ ] Report of every place that is not proven (`--strict`, first part done). Open: values that an `intent(out)` argument has to get, conditions on module
        variables that hold between procedures. In F1 423 bounds of indices are not proven, in the kernel of FortOS 987, most of them because of module variables. Level *strict* for the kernel of FortOS and the compiler F1. Neither uses pointers.
-5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow.
+5. [ ] File of proven places, run-time checks in ffc for the others. Integer overflow is reported if it happens each time. Open:
+       report of what is not proven, 64-bit integers.
 6. [ ] Data races in OpenMP (`src/parallel_regions.f90`, `src/data_races.f90`): a write by all threads is reported. Open: a write and a read, `do concurrent`,
-       `target`, fixed form, report of what is not proven. Lifetime of pointers.
+       `target`, fixed form, report of what is not proven. The lifetime of pointers (`lose_memory` and
+       `check_targets` in `src/value_flow.f90`) is followed for whole variables in one procedure. Open: components, effects of calls.
 7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. Imported names
        that nothing needs and conditions that rely on the order of evaluation are found already, and
        so are tests that cannot fail. All cases of a `select case` over named constants

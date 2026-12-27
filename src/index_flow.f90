@@ -28,7 +28,7 @@ module index_flow
   private
   public :: find_bounds, is_aliased, variable_at, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, form_of, keep_form, &
             copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, learn_case, open_round, start_round, &
-            has_certain_round, has_no_round, close_round, leave_rounds
+            has_certain_round, has_no_round, close_round, leave_rounds, check_overflow, check_range
 
   integer, allocatable :: shape_of(:)                ! node with the bounds of a symbol, 0: none
   logical, allocatable :: is_aliased(:)              ! a symbol whose storage has other names
@@ -959,6 +959,42 @@ contains
       call report(node(place)%token, 'below the lower bound', where)
     end if
   end subroutine check_limit
+
+  subroutine check_overflow(n)                       ! of an operator between integers
+    integer, intent(in) :: n
+    type(form_record) :: f
+    if (silent > 0 .or. is_dead() .or. node(n)%type == 0) return
+    if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
+    call form_of(n, f)
+    call check_range(n, node(n)%type, f)
+  end subroutine check_overflow
+
+  subroutine check_range(n, type, f)                 ! the value f of n fits into this type of integer
+    integer, intent(in) :: n, type
+    type(form_record), intent(in) :: f
+    type(form_record) :: limit, distance
+    integer(int64) :: largest
+    integer :: old_facts, where
+    if (silent > 0 .or. is_dead() .or. .not. f%is_known .or. type == 0) return
+    if (types(type)%base /= b_integer .or. types(type)%kind < 1 .or. types(type)%kind > 4 .or. is_reported(n)) return
+    largest = 2_int64**(8*types(type)%kind - 1) - 1
+    call set_constant(largest + 1, limit)
+    call combine(f, -1_int64, limit, 0_int64, distance)
+    old_facts = facts
+    call try_rounds(rounds, 0, distance, state(facts_place()), where)
+    if (where < 0) then
+      call set_constant(-largest - 2, limit)
+      call combine(limit, -1_int64, f, 0_int64, distance)
+      call try_rounds(rounds, 0, distance, state(facts_place()), where)
+    end if
+    facts = old_facts
+    if (where < 0) return
+    if (where == 0) then
+      if (depends_on_empty(distance)) return
+    end if
+    is_reported(n) = .true.
+    call report(node(n)%token, 'outside the range of this kind of integer', where)
+  end subroutine check_range
 
   subroutine check_proof(n, at, large, small, is_above)          ! that large is at most small
     integer, intent(in) :: n, at

@@ -38,9 +38,10 @@ module value_flow
   use statements_meaning, only: child_of_kind
   use linear_forms, only: form_record, open_forms
   use flow_state, only: number, variable_limit, count, own_count, variable, state, room, silent, is_dead, kill, &
-                        get_state, set_state, join, join_at, add_from, form_place, is_strict
+                        get_state, set_state, join, join_at, add_from, form_place, is_strict, pointers, pointer_at, count_pointers, &
+                        owner_of, set_owner, forget_owned
   use index_flow, only: find_bounds, is_aliased, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, &
-                        form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, &
+                        form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, check_overflow, check_range, &
                         learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds
   implicit none
   private
@@ -50,7 +51,8 @@ module value_flow
   integer, parameter :: no_value = 1, has_value = 2, value_unknown = 4
   integer, parameter :: is_absent = 8, is_there = 16, place_unknown = 32          ! allocated, associated or present
   integer, parameter :: is_given_by_caller = 64      ! the value of an argument, whatever it is
-  integer, parameter :: value_bits = 71, place_bits = 56
+  integer, parameter :: is_gone = 128                ! a pointer whose memory was given back
+  integer, parameter :: value_bits = 71, place_bits = 184
 
   integer :: w_volatile, w_asynchronous, w_mold, w_stat, w_errmsg, w_iomsg, w_unit, w_ieee_value
 
@@ -61,6 +63,7 @@ module value_flow
   integer :: start(variable_limit)                   ! state at the beginning
   logical :: is_shared(variable_limit)               ! with procedures in this one
   logical :: is_named(variable_limit)                ! in namelist, common, equivalence and so on, which also give it values
+  integer :: association(variable_limit)             ! token of the last p => a
   logical :: is_followed                             ! nothing jumps in this procedure
   integer :: depth                                   ! of a statement in constructs
   logical :: has_subroutine_call                     ! that perhaps does not return
@@ -176,6 +179,7 @@ contains
     own_count = count
     if (is_followed) call add_outside(body)
     if (is_followed .and. count > 0) then
+      call find_pointers()
       allocate (state(room()), leaving(room()*level_limit), repeating(room()*level_limit))
       do i = 1, room()
         state(i) = 0
@@ -208,6 +212,16 @@ contains
       number(variable(i)) = 0
     end do
   end subroutine follow_procedure
+
+  subroutine find_pointers()
+    logical :: is_pointer(variable_limit)
+    integer :: k
+    do k = 1, count
+      is_pointer(k) = symbol(variable(k))%is_pointer
+      association(k) = 0
+    end do
+    call count_pointers(is_pointer)
+  end subroutine find_pointers
 
   subroutine check_result()
     integer :: s
@@ -456,7 +470,9 @@ contains
 
   subroutine set_place(k, bits)
     integer, intent(in) :: k, bits
-    if (.not. is_dead()) state(k) = iand(state(k), value_bits) + bits
+    if (is_dead()) return
+    state(k) = iand(state(k), value_bits) + bits
+    call forget_owned(k)
   end subroutine set_place
 
   subroutine forget(k)
@@ -464,6 +480,7 @@ contains
     if (is_dead()) return
     call set_unknown(k, state(k))
     call forget_forms(k)
+    if (has_place(variable(k))) call forget_owned(k)
   end subroutine forget
 
   subroutine forget_shared()                         ! a call can change them
@@ -475,9 +492,10 @@ contains
 
   subroutine check_place(n, k)
     integer, intent(in) :: n, k
-    integer :: s
-    if (iand(state(k), place_bits) /= is_absent) then
-      if (is_strict .and. silent == 0 .and. iand(state(k), is_absent + place_unknown) > 0) then
+    integer :: s, bits
+    bits = iand(state(k), place_bits)
+    if (bits == 0 .or. iand(bits, is_there + place_unknown) > 0) then
+      if (is_strict .and. silent == 0 .and. iand(bits, is_absent + is_gone + place_unknown) > 0) then
         call advise(node(n)%token, '[not-proven] perhaps not there')
         call set_place(k, is_there)                  ! the statements behind it are only reached if it is
       end if
@@ -485,7 +503,9 @@ contains
     end if
     s = variable(k)
     if (silent > 0) return
-    if (symbol(s)%is_allocatable) then
+    if (iand(bits, is_gone) > 0) then
+      call note(node(n)%token, 'points to memory that is gone here')
+    else if (symbol(s)%is_allocatable) then
       call note(node(n)%token, 'not allocated here')
     else if (symbol(s)%is_pointer) then
       call note(node(n)%token, 'not associated here')
@@ -573,11 +593,79 @@ contains
   subroutine leave_procedure(t)                      ! at the token t
     integer, intent(in) :: t
     call check_promises(t)
+    call check_targets()
     can_be_left = .true.
     call leave_rounds(0)
     if (result > 0) result_state = ior(result_state, state(result))
     call kill()
   end subroutine leave_procedure
+
+  subroutine check_targets()                         ! pointers that others still see when the variables of the procedure are gone
+    integer :: i, k, target
+    if (is_dead() .or. silent > 0) return
+    do i = 1, pointers
+      k = pointer_at(i)
+      target = owner_of(k)
+      if (target == 0 .or. association(k) == 0) cycle
+      if (.not. ends_with_procedure(target) .or. .not. is_seen_outside(k)) cycle
+      call advise(association(k), '[dangling-pointer] the variable ends with the procedure, the pointer does not')
+      association(k) = 0
+    end do
+  end subroutine check_targets
+
+  function ends_with_procedure(k) result(answer)     ! the memory of k
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: s
+    s = variable(k)
+    answer = k <= own_count .and. symbol(s)%argument == 0 .and. .not. symbol(s)%is_pointer .and. .not. is_named(k)
+    if (answer) answer = .not. is_kept(s) .and. .not. symbol(s)%is_saved
+  end function ends_with_procedure
+
+  function is_seen_outside(k) result(answer)
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: s
+    s = variable(k)
+    answer = k > own_count .or. k == result .or. is_kept(s) .or. (symbol(s)%argument > 0 .and. symbol(s)%intent /= intent_in)
+  end function is_seen_outside
+
+  ! The memory of k is given back: no pointer to it can be used any more
+  subroutine lose_memory(k)
+    integer, intent(in) :: k
+    integer :: i, other, owner
+    owner = owner_of(k)
+    if (owner == 0) owner = k
+    if (is_dead()) return
+    if (owner /= k) then
+      if (.not. symbol(variable(owner))%is_pointer) return
+    end if
+    do i = 1, pointers
+      other = pointer_at(i)
+      if (other == k .or. (other /= owner .and. owner_of(other) /= owner)) cycle
+      state(other) = iand(state(other), value_bits) + is_gone
+      call set_owner(other, 0)
+    end do
+  end subroutine lose_memory
+
+  ! The variable whose memory n is a part of, 0: not known
+  function owner_at(n) result(owner)
+    integer, intent(in) :: n
+    integer :: owner, part, root
+    owner = 0
+    root = root_of(n)
+    if (root == 0 .or. is_dead()) return
+    part = n
+    do while (part /= root)
+      if (node(part)%kind == e_member) then
+        if (node(part)%symbol == 0) return
+        if (symbol(node(part)%symbol)%is_pointer) return
+      end if
+      part = node(part)%child
+    end do
+    owner = number(node(root)%symbol)
+    if (owner_of(owner) > 0) owner = owner_of(owner)
+  end function owner_at
 
   recursive subroutine follow_list(first)
     integer, intent(in) :: first
@@ -1033,6 +1121,7 @@ contains
       if (k > 0) then
         state(k) = start(k)
         state(form_place(k)) = 0
+        call forget_owned(k)
         call start_forms(k, k)
       end if
       e = entry(e)%next
@@ -1041,6 +1130,15 @@ contains
     do while (k > 0)
       if (node(k)%kind == r_block .or. node(k)%kind == r_execution_part) call follow(k)
       k = node(k)%next
+    end do
+    e = 0
+    if (node(n)%symbol > 0) e = scope(node(n)%symbol)%first
+    do while (e > 0)                                 ! the variables of the block are gone
+      k = number(entry(e)%symbol)
+      if (k > 0) then
+        if (ends_with_procedure(k)) call lose_memory(k)
+      end if
+      e = entry(e)%next
     end do
   end subroutine follow_block
 
@@ -1093,7 +1191,7 @@ contains
     if (symbol(node(a)%symbol)%is_optional .and. i == i_present .and. truth .and. &
         (symbol(node(a)%symbol)%is_allocatable .or. symbol(node(a)%symbol)%is_pointer)) return
     bits = iand(state(k), place_bits)
-    if (iand(bits, place_unknown) > 0) bits = is_absent + is_there
+    if (iand(bits, place_unknown + is_gone) > 0) bits = is_absent + is_there
     if (truth) bits = iand(bits, is_there)
     if (.not. truth) bits = iand(bits, is_absent)
     if (bits == 0) then
@@ -1166,6 +1264,7 @@ contains
       else
         call read_value(child)
       end if
+      call check_overflow(n)
     case default
       child = node(n)%child
       do while (child > 0)
@@ -1893,6 +1992,7 @@ contains
     end if
     call read_value(b)
     call form_of(b, value)
+    call check_range(b, node(a)%type, value)
     call give_value(a, .not. is_masked .and. (node(b)%rank /= 0 .or. node(a)%rank == 0 .or. &
                                               types(node(b)%type)%base == b_unknown))
     call keep_form(a, value)
@@ -1922,8 +2022,9 @@ contains
 
   subroutine follow_pointer(a, b)                    ! a => b
     integer, intent(in) :: a, b
-    integer :: pointer, bits, root
+    integer :: pointer, bits, root, owner
     pointer = a
+    owner = owner_at(b)
     if (node(a)%kind /= e_name .and. node(a)%kind /= e_member) then            ! p(1:) => q
       call read_indices(a)
       pointer = node(a)%child
@@ -1949,6 +2050,11 @@ contains
     end if
     call check_indices(b)
     call place_object(pointer, bits, value_unknown)
+    if (root_of(pointer) == pointer) then
+      root = number(node(pointer)%symbol)
+      if (owner /= root) call set_owner(root, owner)
+      association(root) = node(b)%token
+    end if
     if (pointer == a .and. root_of(a) == a) call set_target(number(node(a)%symbol), b)
   end subroutine follow_pointer
 
@@ -2094,12 +2200,23 @@ contains
         if (root_of(object) == object) then
           bits = without_value(node(object)%symbol)
           if (.not. has_status) call check_place(object, number(node(object)%symbol))
+          call check_deallocation(object)
+          call lose_memory(number(node(object)%symbol))
         end if
         call place_object(object, is_absent, bits)
       end if
       child = node(child)%next
     end do
   end subroutine follow_deallocate
+
+  subroutine check_deallocation(n)                   ! of a pointer to a variable
+    integer, intent(in) :: n
+    integer :: owner
+    owner = owner_of(number(node(n)%symbol))
+    if (owner == 0 .or. silent > 0) return
+    if (symbol(variable(owner))%is_pointer .or. symbol(variable(owner))%argument > 0) return
+    call note(node(n)%token, 'points to a variable, not to memory of its own')
+  end subroutine check_deallocation
 
   function is_given_by(n) result(answer)             ! stat= and errmsg=
     integer, intent(in) :: n
