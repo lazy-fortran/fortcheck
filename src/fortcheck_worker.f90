@@ -6,6 +6,7 @@ module fortcheck_worker
     use contracts, only: find_contracts
     use effects, only: find_effects
     use failure_paths, only: find_idle_programs
+    use flow_state, only: is_strict
     use fortcheck_input, only: FILE_START, LEFT_OUT
     use fortran_tokens, only: add_gap, gap_declaration, gap_statement, spelling
     use fortstd_program, only: program_arguments
@@ -35,11 +36,13 @@ contains
     subroutine run_worker(first)
         !! Ends the program. `first`: the number of its argument with the file.
         !! Behind it stand pairs of kind and place of gaps, see `fortran_tokens`.
+        !! Kind 0 asks for all places that are not proven.
         integer, intent(in) :: first
         type(string_list_t) :: arguments
         type(status_t) :: status
         type(open_name), allocatable :: open_names(:)
         integer, allocatable :: left_out_at(:)
+        logical :: has_gaps
         integer :: gap(2), i, k, program_nodes
 
         call program_arguments(arguments)
@@ -51,10 +54,16 @@ contains
         at = 0
         line = ''
         allocate (left_out_at(0))
+        has_gaps = .false.
         do i = first + 1, arguments%n - 1, 2
             do k = 1, 2
                 read (arguments%items(i + k - 1)%s, *) gap(k)
             end do
+            if (gap(1) == 0) then
+                is_strict = .true.
+                cycle
+            end if
+            has_gaps = .true.
             call add_gap(gap(1), gap(2))
             if (gap(1) == gap_statement .or. gap(1) == gap_declaration) left_out_at = [left_out_at, gap(2)]
         end do
@@ -66,7 +75,7 @@ contains
         call find_meaning(1)
         program_nodes = nodes
         call find_contracts()
-        if (arguments%n == first) then
+        if (.not. has_gaps) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
             call find_value_mistakes(open_names%name)
         end if

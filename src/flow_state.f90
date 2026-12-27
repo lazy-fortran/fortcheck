@@ -5,7 +5,7 @@ module flow_state
   implicit none
   private
   public :: number, variable_limit, count, own_count, variable, forms_of, state, room, silent, is_dead, kill, get_state, &
-            set_state, join, join_at, add_from, form_place, facts_place
+            set_state, join, join_at, add_from, form_place, facts_place, is_strict
 
   integer, allocatable :: number(:)                  ! of a symbol among the variables of the procedure, 0: not followed
   integer :: count                                   ! of variables
@@ -16,6 +16,7 @@ module flow_state
   ! Bits of each variable. Behind them: 1 if the statement can be reached, the last fact, the first stored form of each variable or 0
   integer, allocatable :: state(:)
   integer :: silent                                  ! > 0: nothing is reported, for example because a loop is followed again
+  logical :: is_strict = .false.                     ! also what is not proven to be right
 
 contains
 

@@ -8,7 +8,7 @@ module value_flow
   use contracts, only: contract, contract_count, c_require, c_ensure, c_invariant, c_assume
   use contract_terms, only: open_contracts, next_contract, contracts_behind, bind, bind_all, unbind, actual_of, term_of, &
                             text_of_contract, b_requires, b_ensures
-  use messages, only: note
+  use messages, only: note, advise
   use tree, only: node, nodes, e_name, e_unary, e_binary, e_member, e_section, e_named, e_implied_do, e_images, e_alternate, e_empty, &
                   e_parentheses, e_element, e_part, e_substring, e_call, e_intrinsic, e_structure, e_typed, e_choice
   use expressions, only: operator_at, w_not, op_and, op_or
@@ -38,7 +38,7 @@ module value_flow
   use statements_meaning, only: child_of_kind
   use linear_forms, only: form_record, open_forms
   use flow_state, only: number, variable_limit, count, own_count, variable, state, room, silent, is_dead, kill, &
-                        get_state, set_state, join, join_at, add_from, form_place
+                        get_state, set_state, join, join_at, add_from, form_place, is_strict
   use index_flow, only: find_bounds, is_aliased, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, &
                         form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, &
                         learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds
@@ -202,6 +202,8 @@ contains
       call check_result()
       deallocate (state, leaving, repeating)
     end if
+    if (is_strict .and. silent == 0 .and. .not. is_followed) &
+      call advise(node(n)%token, '[not-proven] nothing is known, because statements jump or a file is missing')
     do i = 1, count
       number(variable(i)) = 0
     end do
@@ -474,7 +476,13 @@ contains
   subroutine check_place(n, k)
     integer, intent(in) :: n, k
     integer :: s
-    if (iand(state(k), place_bits) /= is_absent) return
+    if (iand(state(k), place_bits) /= is_absent) then
+      if (is_strict .and. silent == 0 .and. iand(state(k), is_absent + place_unknown) > 0) then
+        call advise(node(n)%token, '[not-proven] perhaps not there')
+        call set_place(k, is_there)                  ! the statements behind it are only reached if it is
+      end if
+      return
+    end if
     s = variable(k)
     if (silent > 0) return
     if (symbol(s)%is_allocatable) then
@@ -492,8 +500,13 @@ contains
     call check_place(n, k)
     if (branches == 0 .and. .not. can_be_left .and. iand(state(k), value_bits) == is_given_by_caller) &
       needs_value(variable(k)) = .true.
-    if (silent > 0 .or. iand(state(k), value_bits) /= no_value) return
-    call note(node(n)%token, 'has no value here')
+    if (silent > 0 .or. iand(state(k), no_value) == 0) return
+    if (iand(state(k), value_bits) /= no_value) then
+      if (.not. is_strict) return
+      call advise(node(n)%token, '[not-proven] perhaps has no value')
+    else
+      call note(node(n)%token, 'has no value here')
+    end if
     call set_value(k, value_unknown)
   end subroutine check_value
 
@@ -1389,6 +1402,8 @@ contains
       state(k) = ior(state(k), has_value)
     else if (iand(state(k), value_unknown) == 0) then
       call set_value(k, has_value)
+    else if (root == n) then                         ! it is not known who else gives it values, but it has one
+      call set_value(k, value_unknown)
     end if
   end subroutine give_value
 
@@ -1439,8 +1454,7 @@ contains
       if (contract(i)%behind /= t) exit
       select case (contract(i)%kind)
       case (c_invariant)
-        if (silent == 0 .and. is_broken(contract(i)%expression, .true.)) &
-          call note(node(contract(i)%expression)%token, 'never true here')
+        if (silent == 0) call check_invariant(contract(i)%expression)
         call refine(contract(i)%expression, .true.)
       case (c_assume)
         call refine(contract(i)%expression, .true.)
@@ -1448,6 +1462,15 @@ contains
       i = i + 1
     end do
   end subroutine follow_contracts
+
+  subroutine check_invariant(n)
+    integer, intent(in) :: n
+    if (is_broken(n, .true.)) then
+      call note(node(n)%token, 'never true here')
+    else if (is_strict) then
+      if (.not. is_broken(n, .false.)) call advise(node(n)%token, '[not-proven] perhaps not true here')
+    end if
+  end subroutine check_invariant
 
   subroutine assume_all(first)                       ! what the caller has to care for
     integer, intent(in) :: first
@@ -1465,8 +1488,12 @@ contains
     if (is_dead() .or. silent > 0) return
     i = next_contract(0, owner, c_ensure)
     do while (i > 0)
-      if (is_broken(contract(i)%expression, .true.)) &
+      if (is_broken(contract(i)%expression, .true.)) then
         call note(t, 'the procedure ends here without ensure('//text_of_contract(i)//')')
+      else if (is_strict) then
+        if (.not. is_broken(contract(i)%expression, .false.)) &
+          call advise(t, '[not-proven] the procedure perhaps ends here without ensure('//text_of_contract(i)//')')
+      end if
       i = next_contract(i, owner, c_ensure)
     end do
   end subroutine check_promises
@@ -1480,8 +1507,12 @@ contains
     call pass_arguments(n, procedure, object, 0)
     call bind_all(procedure, b_requires)
     do while (i > 0)
-      if (is_broken(contract(i)%expression, .true.)) &
+      if (is_broken(contract(i)%expression, .true.)) then
         call note(node(node(n)%child)%token, 'the procedure needs require('//text_of_contract(i)//')')
+      else if (is_strict) then
+        if (.not. is_broken(contract(i)%expression, .false.)) &
+          call advise(node(node(n)%child)%token, '[not-proven] the procedure needs require('//text_of_contract(i)//')')
+      end if
       i = next_contract(i, procedure, c_require)
     end do
     call unbind(procedure)
