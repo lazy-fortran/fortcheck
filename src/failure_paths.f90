@@ -1,8 +1,7 @@
 ! Tests that always end as if all were well: they reach no error stop, no stop with a number and no call that ends the program like
 ! that. Nobody would hear of their failures. A library also stops, if its arguments are wrong. So only what is reached through the
-! program itself and through helpers counts. A helper is a procedure with a name that says so, or in a module with such a name, or in a
-! module that no other module uses. A procedure whose text is not there counts too, except for a C function whose names do not speak
-! of an end.
+! program itself and through helpers counts. A helper is a procedure with a name that says so, or in a module with such a name. A
+! procedure whose text is not there counts too, except for a C function whose names do not speak of an end.
 module failure_paths
   use fortran_tokens, only: source_text, spelling, token, k_end, k_name, k_text
   use messages, only: advise
@@ -10,8 +9,7 @@ module failure_paths
   use tree, only: node, nodes, e_name, e_literal, e_member, e_call
   use references, only: interface_of, procedure_named
   use rule_numbers, only: r_main_program, r_program_stmt, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
-                          r_execution_part, r_stop_stmt, r_error_stop_stmt, r_stop_code, r_assignment_stmt, r_include_stmt, &
-                          r_module, r_submodule, r_use_stmt, r_module_nature
+                          r_execution_part, r_stop_stmt, r_error_stop_stmt, r_stop_code, r_assignment_stmt, r_include_stmt
   use statements_meaning, only: child_of_kind
   use symbols, only: symbol, symbols_used, scope, specific, types, global_scope, b_character, s_subroutine, s_function, s_generic, &
                      s_binding, s_unknown, s_module
@@ -23,7 +21,6 @@ module failure_paths
   integer, allocatable :: body(:)                    ! node with the text of a procedure or program, 0: none
   integer, allocatable :: newest(:), before(:)       ! the last procedure with a text or binding of a name, and the one with the same name
   logical, allocatable :: can_fail(:)                ! of each symbol
-  logical, allocatable :: is_used(:)                 ! name of a module that another one uses
   integer, allocatable :: caller(:), called(:)       ! symbols
   integer :: calls
   integer :: w_bind, w_exit, w_abort
@@ -39,17 +36,12 @@ contains
     call enter_text(spelling, 'abort', w_abort)
     word = [0, w_exit, w_abort]
     call enter_text(spelling, 'stop', word(1))
-    allocate (body(symbols_used), before(symbols_used), can_fail(symbols_used), newest(spelling%count), caller(1000), called(1000), &
-              is_used(spelling%count))
+    allocate (body(symbols_used), before(symbols_used), can_fail(symbols_used), newest(spelling%count), caller(1000), called(1000))
     body = 0
     before = 0
     can_fail = .false.
     newest = 0
     calls = 0
-    is_used = .false.
-    do n = 1, nodes
-      if (node(n)%kind == r_module .or. node(n)%kind == r_submodule) call find_uses(n)
-    end do
     do n = 1, nodes
       if (is_unit(n)) body(node(n)%symbol) = n
     end do
@@ -87,21 +79,6 @@ contains
     end do
   end subroutine find_idle_programs
 
-  recursive subroutine find_uses(n)
-    integer, intent(in) :: n
-    integer :: child
-    child = node(n)%child
-    if (node(n)%kind == r_use_stmt) then
-      if (node(child)%kind == r_module_nature) child = node(child)%next
-      is_used(token(node(child)%token)%value) = .true.
-      return
-    end if
-    do while (child > 0)
-      if (node(child)%kind < e_name) call find_uses(child)
-      child = node(child)%next
-    end do
-  end subroutine find_uses
-
   function is_helper(s) result(answer)               ! or a part of a program
     integer, intent(in) :: s
     logical :: answer
@@ -115,14 +92,13 @@ contains
     end do
     if (symbol(owner)%kind /= s_module) return
     answer = says_test(symbol(owner)%token)
-    if (.not. is_used(symbol(owner)%name)) answer = .true.
   end function is_helper
 
   function says_test(t) result(answer)
     integer, intent(in) :: t                         ! 0: none
     logical :: answer
-    character(len=*), parameter :: words(10) = [character(len=7) :: 'test', 'check', 'assert', 'expect', 'verify', 'require', 'exit', &
-                                                'fail', 'fatal', 'abort']
+    character(len=*), parameter :: words(11) = [character(len=7) :: 'test', 'check', 'assert', 'expect', 'verify', 'valid', &
+                                                'require', 'exit', 'fail', 'fatal', 'abort']
     integer :: i
     answer = .false.
     if (t == 0) return
