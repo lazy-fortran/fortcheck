@@ -4,6 +4,7 @@ module fortcheck_worker
     use, intrinsic :: iso_fortran_env, only: error_unit
     use aliasing, only: find_aliases
     use contracts, only: find_contracts
+    use data_races, only: find_races
     use effects, only: find_effects
     use failure_paths, only: find_idle_programs
     use flow_state, only: is_strict
@@ -17,6 +18,7 @@ module fortcheck_worker
     use ignored_status, only: find_ignored_status
     use messages, only: is_limited, is_repeated
     use names, only: enter_text
+    use parallel_regions, only: open_regions
     use program_units, only: find_meaning, open_meaning
     use short_circuit, only: find_short_circuits
     use tree, only: nodes
@@ -86,8 +88,10 @@ contains
         call find_unused_names(open_names)
         call find_short_circuits(program_nodes)
         call find_idle_programs(open_names)
+        call open_regions()
         call find_effects()
         call find_aliases()
+        call find_races(program_nodes)
         call find_ignored_status(open_names)
         call find_unreachable(input)
         stop

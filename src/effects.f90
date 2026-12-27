@@ -20,13 +20,15 @@ module effects
   use references, only: interface_of, dummy_number
   use statements_meaning, only: child_of_kind
   use transfers, only: is_given
+  use parallel_regions, only: is_written_by_all, is_common_place, is_reached_by_all, is_protected, is_kept, region_at
   implicit none
   private
   public :: find_effects, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, body, list_arguments, &
-            base_of, is_outside, argument_limit
+            base_of, is_outside, argument_limit, races, effect, first_effect
 
   integer, parameter :: reads = 1, changes = 2
   integer, parameter :: moves = 4                    ! gives it other memory
+  integer, parameter :: races = 8                    ! changes it in all threads that run the procedure, and nothing protects it
   integer, parameter :: argument_limit = 200
 
   type :: path_record
@@ -201,7 +203,7 @@ contains
       if (begins_with(wanted, effect(e)%path)) then
         bits = effect(e)%bits
       else if (begins_with(effect(e)%path, wanted)) then
-        bits = iand(effect(e)%bits, reads + changes)
+        bits = iand(effect(e)%bits, reads + changes + races)
       end if
       if (bits > 0) call add_bits(all, bits, effect(e)%last, effect(e)%change, effect(e)%move)
       e = effect(e)%next
@@ -231,7 +233,7 @@ contains
     integer :: new_bits, old_bits
     new_bits = bits
     if (p == 0) return
-    if (path(p)%depth == depth_limit) new_bits = iand(bits, reads + changes)
+    if (path(p)%depth == depth_limit) new_bits = iand(bits, reads + changes + races)
     if (new_bits == 0) return
     if (.not. known%get(key_of(procedure, p), place)) then
       if (effects_used == size(effect)) effect = [effect, effect]
@@ -388,12 +390,16 @@ contains
 
   subroutine add_use(n, unit, bits)
     integer, intent(in) :: n, unit, bits
-    integer :: change
+    integer :: change, kept_bits
     logical :: is_changed
     is_changed = .false.
     change = last_token
     if (loop > 0) change = loop
-    call add_effect(unit, path_of(n), bits, node(n)%token, change, change, is_changed)
+    kept_bits = bits
+    if (iand(bits, changes) > 0 .and. base_of(n) > 0) then
+      if (is_written_by_all(n, base_of(n))) kept_bits = bits + races
+    end if
+    call add_effect(unit, path_of(n), kept_bits, node(n)%token, change, change, is_changed)
   end subroutine add_use
 
   recursive subroutine give(n, unit)
@@ -647,7 +653,7 @@ contains
         do while (e > 0)
           next = effect(e)%next                      ! unit can be the procedure
           if (effect(e)%time > after .and. variable_of(effect(e)%path) == dummy(i)) &
-            call add_effect(unit, moved_path(effect(e)%path, own, p), (effect(e)%bits), node(n)%token, change, move, is_changed)
+            call add_effect(unit, moved_path(effect(e)%path, own, p), bits_of(effect(e)%bits, is_common_place(actual(i), region_at(node(n)%token))), node(n)%token, change, move, is_changed)
           e = next
         end do
       end if
@@ -656,9 +662,27 @@ contains
     e = first_effect(procedure)
     do while (e > 0)
       variable = variable_of(effect(e)%path)
-      if (effect(e)%time > after .and. is_outside(variable, procedure) .and. is_seen(variable, unit)) call add_effect(unit, (effect(e)%path), (effect(e)%bits), node(n)%token, change, move, is_changed)
+      if (effect(e)%time > after) then
+        if (is_outside(variable, procedure) .and. is_seen(variable, unit)) then
+          call add_effect(unit, (effect(e)%path), bits_of(effect(e)%bits, .true.), node(n)%token, change, move, is_changed)
+        else if (is_kept(variable)) then
+          call add_effect(unit, (effect(e)%path), iand(bits_of(effect(e)%bits, .true.), races), node(n)%token, change, move, is_changed)
+        end if
+      end if
       e = effect(e)%next
     end do
+  contains
+    function bits_of(bits, is_common) result(own_bits)           ! without races if the threads do not meet here
+      integer, intent(in) :: bits
+      logical, intent(in) :: is_common
+      integer :: own_bits
+      own_bits = bits
+      if (iand(bits, races) == 0) return
+      if (is_common .and. .not. is_protected(node(n)%token)) then
+        if (is_reached_by_all(n, region_at(node(n)%token))) return
+      end if
+      own_bits = bits - races
+    end function bits_of
   end subroutine add_effects_of_call
 
   function is_seen(variable, unit) result(answer)    ! a variable of a module, of the unit or of a procedure around it. Those of a
