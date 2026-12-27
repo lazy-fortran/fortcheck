@@ -30,8 +30,8 @@ contains
     is_status = .false.
     uses = 0
     do n = 1, nodes
-      if (node(n)%kind == e_call) then
-        call mark_arguments(n)
+      if (node(n)%kind == r_call_stmt) then          ! the result of a function says enough
+        if (node(node(n)%child)%kind == e_call) call mark_arguments(node(n)%child)
       else if (node(n)%kind < e_name) then
         call mark_specifiers(n)
       end if
@@ -89,8 +89,8 @@ contains
   function cleans_up(s) result(answer)               ! the name of a procedure
     integer, intent(in) :: s
     logical :: answer
-    character(len=*), parameter :: words(8) = [character(len=7) :: 'remove', 'delete', 'unlink', 'free', 'release', 'destroy', &
-                                               'cancel', 'cleanup']
+    character(len=*), parameter :: words(9) = [character(len=7) :: 'remove', 'delete', 'unlink', 'free', 'release', 'destroy', &
+                                               'cancel', 'cleanup', 'close']
     character(len=:), allocatable :: name
     integer :: i
     answer = .false.
@@ -112,8 +112,10 @@ contains
     if (base /= b_integer .and. base /= b_logical .and. base /= b_derived) return
     name = text_of(symbol(s)%token)
     select case (name)
-    case ('info', 'ios', 'ier', 'err', 'error', 'stat', 'ok', 'success', 'failed', 'rc')
+    case ('ios', 'ier', 'err', 'error', 'stat', 'ok', 'success', 'rc')
       answer = .true.
+    case ('info')                                    ! also the name of a record about something
+      answer = base == b_integer
     case default
       answer = index(name, 'ierr') > 0 .or. index(name, 'iostat') > 0 .or. index(name, 'status') > 0
     end select
