@@ -18,5 +18,5 @@ jobs:
         run: |
           mkdir -p "$HOME/bin" && ln -s "$(command -v gfortran-14)" "$HOME/bin/gfortran" && echo "$HOME/bin" >> "$GITHUB_PATH"
       - uses: fortran-lang/setup-fpm@v7
-        with: {github-token: "${{ github.token }}"}
+        with: {fpm-version: v0.14.0, github-token: "${{ github.token }}"}
       - run: fpm test
