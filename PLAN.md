@@ -27,10 +27,9 @@
 6. [ ] Data races in OpenMP (`src/parallel_regions.f90`, `src/data_races.f90`): a write by all threads is reported. Open: a write and a read, `do concurrent`,
        `target`, fixed form, report of what is not proven. The lifetime of pointers (`lose_memory` and
        `check_targets` in `src/value_flow.f90`) is followed for whole variables in one procedure. Open: components, effects of calls.
-7. [ ] Rules taken from fluff: loop order, temporary arrays, allocation in loops, unused variables, missing `intent`. Imported names
-       that nothing needs and conditions that rely on the order of evaluation are found already, and
-       so are tests that cannot fail. All cases of a `select case` over named constants
-       handled.
+7. [ ] Rules taken from fluff: loop order (`src/loop_order.f90`), missing `implicit none` and `intent` (`src/missing_declarations.f90`).
+       gfortran finds unused variables and temporary arrays. Open: allocation in loops, all cases of a `select case` over named
+       constants handled.
 8. [ ] Contracts on types, contents of arrays and earlier values. Ranges and units of numbers. Each only when a program of ours needs it.
 
 ## Measures

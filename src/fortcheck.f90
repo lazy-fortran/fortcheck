@@ -30,7 +30,8 @@ module fortcheck
         character(len=:), allocatable :: source         !! the line
         logical :: is_advice = .false.                  !! no mistake, but better changed
         character(len=:), allocatable :: rule           !! of an advice: unused-import, short-circuit, cannot-fail, aliasing,
-                                                        !! ignored-status, unreachable, data-race, dangling-pointer, unsafe or not-proven
+                                                        !! ignored-status, unreachable, data-race, dangling-pointer,
+                                                        !! loop-order, implicit-none, missing-intent, unsafe or not-proven
     end type message_t
 
     type :: mistake_t

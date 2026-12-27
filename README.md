@@ -15,6 +15,8 @@ reported as unreachable.
 An integer beyond the range of its kind is reported if it is so each time, or in the first or last round of a loop. 64-bit integers are not checked.
 A pointer is reported that is used after its memory was given back with another pointer, with the variable itself or at the end of a `block`, and one that a caller can
 still see when the variable it points to ends with the procedure.
+Loops are reported that can change places and go through memory in steps, such as `a(i, j)` with `j` inside, modules and programs without `implicit none`, and
+arguments without `intent` of procedures in modules.
 With `--tests`, programs are reported that end without an error whatever happens.
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
