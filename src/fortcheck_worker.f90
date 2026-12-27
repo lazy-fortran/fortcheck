@@ -3,7 +3,7 @@ module fortcheck_worker
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use fortcheck_input, only: FILE_START, LEFT_OUT
-    use fortran_tokens, only: add_gap, spelling
+    use fortran_tokens, only: add_gap, gap_declaration, gap_statement, spelling
     use fortstd_program, only: program_arguments
     use fortstd_status, only: status_t
     use fortstd_string, only: string_list_t, to_lower
@@ -31,6 +31,7 @@ contains
         type(string_list_t) :: arguments
         type(status_t) :: status
         type(open_name), allocatable :: open_names(:)
+        integer, allocatable :: left_out_at(:)
         integer :: gap(2), i, k
 
         call program_arguments(arguments)
@@ -41,11 +42,13 @@ contains
         end if
         at = 0
         line = ''
+        allocate (left_out_at(0))
         do i = first + 1, arguments%n - 1, 2
             do k = 1, 2
                 read (arguments%items(i + k - 1)%s, *) gap(k)
             end do
             call add_gap(gap(1), gap(2))
+            if (gap(1) == gap_statement .or. gap(1) == gap_declaration) left_out_at = [left_out_at, gap(2)]
         end do
         is_limited = .false.
         is_repeated = .true.
@@ -56,9 +59,12 @@ contains
         if (arguments%n == first) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
             call find_value_mistakes(open_names%name)
-            call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', LEFT_OUT], open_names)
-            call find_unused_names(open_names)
         end if
+        call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', LEFT_OUT], open_names)
+        do i = 1, size(left_out_at)
+            call add_left_out(open_names, left_out_at(i))
+        end do
+        call find_unused_names(open_names)
         stop
     end subroutine run_worker
 
@@ -66,10 +72,9 @@ contains
         !! In lines such as `!$ x = 1`, which are comments for the front end.
         character(len=3), intent(in) :: starts(:)       !! with lower case letters. A digit counts as a blank
         type(open_name), allocatable, intent(out) :: names(:)
-        type(open_name), allocatable :: larger(:)
         character(len=:), allocatable :: text
         character(len=3) :: start
-        integer :: line, behind, first, length, count, file, i
+        integer :: line, behind, first, count, file, i
 
         allocate (names(1000))
         count = 0
@@ -94,28 +99,61 @@ contains
             start = '!'//text(2:3)
             if (index('0123456789', text(3:3)) > 0) start(3:3) = ' '
             if (all(starts /= start)) cycle
-            i = 3
-            do while (i <= len(text))
-                length = verify(text(i:), letters//'0123456789_') - 1
-                if (length > 0 .and. index(letters, text(i:i)) > 0) then
-                    if (count == size(names)) then
-                        allocate (larger(2*count))
-                        larger(:count) = names
-                        call move_alloc(larger, names)
-                    end if
-                    count = count + 1
-                    names(count) = open_name(0, first, behind)
-                    if (start == LEFT_OUT) names(count)%behind = 0      ! up to the end of the file
-                    call enter_text(spelling, text(i:i + length - 1), names(count)%name)
-                end if
-                i = i + max(length, 1)
-            end do
+            call add_names(names, count, text(3:), first, merge(0, behind, start == LEFT_OUT))      ! 0: up to the end of the file
         end do
         do i = file, count
             if (names(i)%behind == 0) names(i)%behind = len(input) + 1
         end do
         names = names(:count)
     end subroutine find_open_names
+
+    subroutine add_names(names, count, text, first, behind)
+        type(open_name), allocatable, intent(inout) :: names(:)
+        integer, intent(inout) :: count                 !! of the names in the list
+        character(len=*), intent(in) :: text            !! in lower case
+        integer, intent(in) :: first, behind            !! where they count
+        type(open_name), allocatable :: larger(:)
+        integer :: i, length
+
+        i = 1
+        do while (i <= len(text))
+            length = verify(text(i:)//' ', letters//'0123456789_') - 1
+            if (length > 0 .and. index(letters, text(i:i)) > 0) then
+                if (count == size(names)) then
+                    allocate (larger(2*count + 100))
+                    larger(:count) = names
+                    call move_alloc(larger, names)
+                end if
+                count = count + 1
+                names(count) = open_name(0, first, behind)
+                call enter_text(spelling, text(i:i + length - 1), names(count)%name)
+            end if
+            i = i + max(length, 1)
+        end do
+    end subroutine add_names
+
+    subroutine add_left_out(names, place)
+        !! The names of a statement that was left out because of a mistake.
+        type(open_name), allocatable, intent(inout) :: names(:)
+        integer, intent(in) :: place
+        integer :: behind, count, comment
+        character(len=:), allocatable :: line
+
+        behind = place
+        do
+            line = input(behind:behind + index(input(behind:)//achar(10), achar(10)) - 2)
+            behind = behind + len(line) + 1
+            comment = index(line//'!', '!')
+            line = trim(line(:comment - 1))
+            if (behind > len(input)) exit
+            if (len(line) > 0) then
+                if (line(len(line):) /= '&') exit
+            end if
+        end do
+        count = size(names)
+        call add_names(names, count, to_lower(input(place:min(behind, len(input) + 1) - 1)), place, behind)
+        names = names(:count)
+    end subroutine add_left_out
 
     integer function next_input_byte() result(byte)
         byte = -1
