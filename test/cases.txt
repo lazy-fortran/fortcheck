@@ -131,3 +131,20 @@ contains
     x = 1
   end subroutine s
 end module new
+--- two programs, each with its own procedure of the same name
++++ a.f90
+program test
+  call help(1)
+end program test
+subroutine help(i)
+  integer, intent(in) :: i
+  print *, i
+end subroutine help
++++ b.f90
+program test
+  call help('text')
+end program test
+pure subroutine help(i)
+  character(len=*) :: i
+end subroutine help
+=> b.f90:4:22: an argument of a pure procedure needs an intent: i
