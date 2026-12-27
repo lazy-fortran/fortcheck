@@ -19,7 +19,7 @@ module index_flow
                           r_case_value_range, r_case_value
   use symbols, only: symbol, symbols_used, types, entry, scope, s_component, s_constant, b_integer, b_logical, &
                      b_character
-  use intrinsics, only: i_size, i_lbound, i_ubound, i_len
+  use intrinsics, only: i_size, i_max, i_min, i_lbound, i_ubound, i_len
   use constant_values, only: find_value
   use linear_forms, only: form_record, form, set_constant, set_unknown_form, set_new, combine, store_form, add_fact, facts, &
                           is_proven, unknowns
@@ -422,9 +422,66 @@ contains
         if (b%is_known .and. b%terms == 0) call combine(zero, b%value, a, 0_int64, f)
       end select
     case (e_intrinsic)
-      call form_of_inquiry(n, f)
+      if (node(n)%symbol == i_max .or. node(n)%symbol == i_min) then
+        call form_of_limit(n, node(n)%symbol == i_max, f)
+      else
+        call form_of_inquiry(n, f)
+      end if
     end select
   end subroutine form_of
+
+  recursive subroutine form_of_limit(n, is_max, f)   ! max (a, b, ...): one of them, or a new value that is not smaller than each
+    integer, intent(in) :: n
+    logical, intent(in) :: is_max
+    type(form_record), intent(out) :: f
+    type(form_record) :: value, larger, difference
+    integer :: a
+    logical :: is_complete
+    call set_unknown_form(f)
+    is_complete = .true.
+    a = node(node(n)%child)%next
+    do while (a > 0)
+      if (node(a)%kind == e_named) return
+      call form_of(a, value)
+      if (.not. value%is_known) then
+        is_complete = .false.
+      else if (.not. f%is_known) then
+        f = value
+      else
+        call combine_limits(value, f, is_max, difference)
+        if (.not. is_proven(difference, state(facts_place()))) then        ! f is perhaps not the limit
+          call combine_limits(f, value, is_max, difference)
+          if (is_proven(difference, state(facts_place()))) then
+            f = value
+          else
+            call set_new(larger)
+            call combine_limits(f, larger, is_max, difference)
+            call add_fact(difference, state(facts_place()))
+            call combine_limits(value, larger, is_max, difference)
+            call add_fact(difference, state(facts_place()))
+            f = larger
+          end if
+        end if
+      end if
+      a = node(a)%next
+    end do
+    if (is_complete .or. .not. f%is_known) return
+    call set_new(larger)                             ! one of the values is not known
+    call combine_limits(f, larger, is_max, difference)
+    call add_fact(difference, state(facts_place()))
+    f = larger
+  end subroutine form_of_limit
+
+  subroutine combine_limits(a, b, is_max, f)         ! f = b - a for max, a - b for min
+    type(form_record), intent(in) :: a, b
+    logical, intent(in) :: is_max
+    type(form_record), intent(out) :: f
+    if (is_max) then
+      call combine(b, -1_int64, a, 0_int64, f)
+    else
+      call combine(a, -1_int64, b, 0_int64, f)
+    end if
+  end subroutine combine_limits
 
   recursive subroutine form_of_inquiry(n, f)         ! size (a), ubound (a, 1), len (s)
     integer, intent(in) :: n

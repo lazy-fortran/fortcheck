@@ -12,7 +12,7 @@ Also reported is a variable that a call passes twice, or that the procedure uses
 A status that nobody looks at is reported too: the variable of `stat=` or `iostat=`, or an argument such as `ierr` or `status`, if nothing reads it before it is lost
 or another status takes its place. A variable whose name begins with `ignored` says that this is meant. Statements behind a `return`, a `stop` or an endless loop are
 reported as unreachable.
-With `--tests`, programs are reported that end without an error whatever happens. Contracts and data races are planned.
+With `--tests`, programs are reported that end without an error whatever happens. Data races are planned.
 `fo lint` still runs its first version today, from the old FortFront
 ([description](https://github.com/lazy-fortran/fortfront/blob/old-compiler/docs/architecture/SAFETY_ANALYSIS.md)). It is written again here.
 
@@ -41,12 +41,17 @@ The order of the files does not matter. `-I FOLDER` names folders of included fi
 A program calls `check_files` of the module `fortcheck`. The front end ends at the first mistake, so `check_files` starts the program itself again with the arguments that
 `run_worker` of `fortcheck_worker` takes, each time without the statement at fault.
 
-Planned:
+Contracts are comments on lines of their own:
 
 ```fortran
-subroutine solve(m, lda, a)
-  !$fo require(lda >= max(1, m))
+subroutine take(from, first, part)
+  !$fo require(first > 0 .and. size(from) >= first)   every call has to fulfil it, the procedure can rely on it
+  !$fo ensure(allocated(part))                        holds at every return, the caller can rely on it
+  !$fo must_use(left)                                 the caller has to look at this argument
 ```
+
+`!$fo invariant(...)` holds in every round of a loop, `!$fo assume(...)` is believed without a check. Reported is a call, a return or a round that breaks the condition on
+every way that leads to it. A condition that nothing proves is not reported yet. That is the next step.
 
 [Safe Fortran](https://github.com/lazy-fortran/standard/blob/main/docs/safe-fortran.md) defines rules, levels and contracts, [PLAN.md](PLAN.md) the order of work and the
 [design of the toolchain](https://github.com/lazy-fortran/.github/blob/main/TOOLCHAIN.md) the borders to the other projects.

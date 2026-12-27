@@ -1,7 +1,8 @@
 ! A status says whether something went wrong: the variable of stat= and similar specifiers, and an argument with a name such as ierr that
-! a procedure only gives a value. It is ignored if the variable is used for nothing else, or if another status takes its place first.
+! a procedure only gives a value, or one that its contract names: !$fo must_use(count). It is ignored if the variable is used for nothing else, or if another status takes its place first.
 ! A name that begins with "ignored" says that this is meant. Procedures that clean up, such as file_remove, have no error that matters.
 module ignored_status
+  use contracts, only: contract, contract_count, c_must_use
   use fortstd_string, only: to_lower
   use fortran_tokens, only: source_text, token
   use messages, only: advise
@@ -18,6 +19,7 @@ module ignored_status
   public :: find_ignored_status
 
   logical, allocatable :: is_status(:)               ! node: a variable that gets a status
+  logical, allocatable :: is_important(:)            ! symbol: named by must_use
   integer, allocatable :: uses(:)                    ! of a variable for something else
 
 contains
@@ -26,7 +28,11 @@ contains
     type(open_name), intent(in) :: list(:)           ! in lines that nobody reads here
     logical, allocatable :: is_given(:)
     integer :: n
-    allocate (is_status(nodes), uses(symbols_used))
+    allocate (is_status(nodes), uses(symbols_used), is_important(symbols_used))
+    is_important = .false.
+    do n = 1, contract_count
+      if (contract(n)%kind == c_must_use) is_important(node(contract(n)%expression)%symbol) = .true.
+    end do
     is_status = .false.
     uses = 0
     do n = 1, nodes
@@ -56,15 +62,19 @@ contains
   subroutine mark_arguments(n)
     integer, intent(in) :: n
     integer :: actual(argument_limit), dummy(argument_limit), count, i, procedure
+    logical :: is_free
     if (node(n)%symbol == 0) return
     if (symbol(node(n)%symbol)%kind == s_unknown) return
     procedure = interface_of(node(n)%symbol)
     if (procedure == 0) return
-    if (cleans_up(node(n)%symbol)) return
+    is_free = cleans_up(node(n)%symbol)
     call list_arguments(n, procedure, actual, dummy, count)
     do i = 1, count
-      if (symbol(dummy(i))%intent == intent_out .and. symbol(dummy(i))%rank == 0 .and. says_status(dummy(i))) &
-        is_status(actual(i)) = node(actual(i))%kind == e_name
+      if (.not. is_important(dummy(i))) then
+        if (is_free .or. symbol(dummy(i))%intent /= intent_out .or. symbol(dummy(i))%rank > 0) cycle
+        if (.not. says_status(dummy(i))) cycle
+      end if
+      is_status(actual(i)) = node(actual(i))%kind == e_name
     end do
   end subroutine mark_arguments
 

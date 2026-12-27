@@ -1276,3 +1276,244 @@ end subroutine fine
 => s.f90:10:7: no way leads here: k
 => s.f90:18:5: no way leads here: k
 => s.f90:27:3: no way leads here: k
+--- require: calls that never fulfil it
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine s(n, x, text, a, b)
+    !$fo require(n > 0 .and. size(x) >= n)
+    !$fo require(len(text) == 2)
+    !$fo require(present(a) .neqv. .false. .or. present(b))
+    !$fo require(present(a) .or. present(b))
+    integer, intent(in) :: n
+    real, intent(in) :: x(:)
+    character(len=*), intent(in) :: text
+    integer, intent(in), optional :: a, b
+    print *, n, x, text, present(a), present(b)
+  end subroutine s
+  subroutine calls(k, y)
+    integer, intent(in) :: k
+    real, intent(in) :: y(3)
+    call s(0, y, 'ab', 1)
+    call s(4, y, 'ab', 1)
+    call s(k, y, 'ab', 1)
+    if (k < 1) call s(k, y, 'ab', 1)
+    if (k > 3) call s(n=k, x=y, text='ab', b=2)
+    call s(3, y, 'abc', a=k)
+    call s(3, y, 'ab')
+  end subroutine calls
+end module m
+=> a.f90:18:10: the procedure needs require(n > 0 .and. size(x) >= n): s
+=> a.f90:19:10: the procedure needs require(n > 0 .and. size(x) >= n): s
+=> a.f90:21:21: the procedure needs require(n > 0 .and. size(x) >= n): s
+=> a.f90:22:21: the procedure needs require(n > 0 .and. size(x) >= n): s
+=> a.f90:23:10: the procedure needs require(len(text) == 2): s
+=> a.f90:24:10: the procedure needs require(present(a) .or. present(b)): s
+--- require: allocated and associated, known in the procedure itself
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine fill(a, p, n)
+    !$fo require(allocated(a) .and. .not. associated(p))
+    !$fo require(n < 0)
+    real, allocatable, intent(inout) :: a(:)
+    real, pointer, intent(inout) :: p
+    integer, intent(in) :: n
+    real :: t(3)
+    a(1) = 1
+    t = 0
+    p = 1
+    a(1) = t(n)
+  end subroutine fill
+  subroutine calls()
+    real, allocatable :: a(:)
+    real, pointer :: p
+    nullify (p)
+    call fill(a, p, -1)
+    allocate (a(3))
+    call fill(a, p, -1)
+    allocate (p)
+    allocate (a(3))
+    call fill(a, p, -1)
+  end subroutine calls
+end module m
+=> a.f90:13:5: not associated here: p
+=> a.f90:14:14: below the lower bound: n
+=> a.f90:20:10: the procedure needs require(allocated(a) .and. .not. associated(p)): fill
+=> a.f90:25:10: the procedure needs require(allocated(a) .and. .not. associated(p)): fill
+--- ensure: a procedure that never does what it promises, and what callers know behind it
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine make(a, n, k)
+    !$fo ensure(allocated(a)): return
+    !$fo ensure(k > n)
+    real, allocatable, intent(out) :: a(:)
+    integer, intent(in) :: n
+    integer, intent(out) :: k
+    k = n
+    if (n < 0) return
+    allocate (a(n))
+    k = n + 1
+  end subroutine make
+  function next(i) result(j)
+    !$fo ensure(j > i)
+    integer, intent(in) :: i
+    integer :: j
+    j = i - 1
+  end function next
+  subroutine calls()
+    real, allocatable :: a(:)
+    integer :: k, i, t(3)
+    t = 0
+    call make(a, 3, k)
+    print *, a, t(k)
+    if (allocated(a)) k = 1
+    allocate (a(3))
+    i = next(3)
+    print *, t(i)
+    i = next(i)
+    print *, t(i)
+  end subroutine calls
+end module m
+=> a.f90:11:16: the procedure ends here without ensure(allocated(a)): return
+=> a.f90:11:16: the procedure ends here without ensure(k > n): return
+=> a.f90:20:3: the procedure ends here without ensure(j > i): end
+=> a.f90:26:19: above the upper bound: k
+=> a.f90:28:15: allocated already: a
+=> a.f90:30:16: above the upper bound: i
+--- assume and invariant: in front of statements, at the end of a block
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine s(n, k)
+    integer, intent(in) :: n, k
+    integer :: t(3), i
+    t = 0
+    !$fo assume(n > 3)
+    print *, t(n)
+    if (k > 0) then
+      !$fo assume(k > 5)
+      i = 1
+      !$fo invariant(k < 6)
+    end if
+    do i = 1, 3
+      !$fo invariant(i < 4)
+      !$fo invariant(i > 3)
+      print *, i
+    end do
+  end subroutine s
+end module m
+=> a.f90:9:16: above the upper bound: n
+=> a.f90:13:24: never true here
+=> a.f90:17:24: never true here
+--- an import that only a contract needs
++++ a.f90
+module a
+  implicit none
+  integer, parameter :: most = 3
+end module a
++++ b.f90
+module b
+  use a, only: most
+  implicit none
+contains
+  subroutine s(n)
+    !$fo require(n < most)
+    integer, intent(in) :: n
+    print *, n
+  end subroutine s
+end module b
+--- what a contract says about bounds of the procedure or old values does not mislead
++++ a.f90
+module m
+  implicit none
+  integer :: shared = 1
+contains
+  subroutine s(x, n, i)
+    !$fo require(size(x) == n .and. x(1) > 0)
+    !$fo ensure(i > n)
+    integer, intent(in) :: n
+    real, intent(in) :: x(n)
+    integer, intent(out) :: i
+    i = n + 1
+    shared = 5
+    print *, x
+  end subroutine s
+  subroutine calls(y)
+    real, intent(in) :: y(10)
+    integer :: i, t(3)
+    t = 0
+    shared = 3
+    call s(y, 2, i)
+    call s(y, shared + 0, i)
+    if (i < 4) print *, t(i)
+    i = 5
+    i = less(i)
+    print *, t(i)
+  end subroutine calls
+  integer function less(n)
+    !$fo ensure(less < n)
+    integer, intent(in) :: n
+    less = n - 1
+  end function less
+end module m
+--- must_use: an argument with any name, also of a procedure that cleans up
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine remove(n, left)
+    !$fo must_use(left)
+    integer, intent(in) :: n
+    integer, intent(out) :: left
+    left = n
+  end subroutine remove
+  subroutine calls()
+    integer :: rest, other
+    call remove(1, rest)
+    call remove(2, other)
+    if (other > 0) print *, 'not empty'
+  end subroutine calls
+end module m
+=> a.f90:12:20: nobody looks at this status: rest
+--- max and min
++++ a.f90
+module m
+  implicit none
+contains
+  subroutine solve(m, lda, a)
+    !$fo require(lda >= max(1, m))
+    integer, intent(in) :: m, lda
+    real, intent(inout) :: a(lda)
+    a(max(1, m)) = a(lda)
+  end subroutine solve
+  subroutine calls(n, k)
+    integer, intent(in) :: n, k
+    real :: a(10)
+    integer :: i
+    a = 0
+    call solve(5, 4, a)
+    call solve(0, 0, a)
+    call solve(n, n - 1, a)
+    call solve(n, max(n, 1), a)
+    call solve(n, n, a)
+    a(min(0, n)) = 1
+    a(min(n, k)) = 1
+    a(max(11, n, k)) = 1
+    i = max(n, 1)
+    if (i < 1) print *, a(11)
+    i = min(n, k, 0)
+    print *, a(i), a(max(1, min(n, 10)))
+  end subroutine calls
+end module m
+=> a.f90:15:10: the procedure needs require(lda >= max(1, m)): solve
+=> a.f90:16:10: the procedure needs require(lda >= max(1, m)): solve
+=> a.f90:17:10: the procedure needs require(lda >= max(1, m)): solve
+=> a.f90:20:7: below the lower bound: min
+=> a.f90:22:7: above the upper bound: max
+=> a.f90:26:16: below the lower bound: i
