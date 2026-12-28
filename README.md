@@ -62,7 +62,8 @@ subroutine take(from, first, part)
 every way that leads to it.
 
 With `--strict`, every place is reported that is not proven to be right: indices, substrings, memory, contracts, values that are given on some ways only, and
-procedures with `goto` or `entry`. Pointers, parallel regions and calls to C are reported too, unless the file has a line such as
+procedures with `goto` or `entry`. Two parts of one array in a call are reported too if they are not proven to be apart, such as
+`x(1:5)` and `x(k:k + 4)`, and one of them changes. Pointers, parallel regions and calls to C are reported too, unless the file has a line such as
 `!$fo unsafe(pointer): the list is freed in close_list`. The other kinds are `omp`, `ffi`, `size` for text and array arguments with a size of their own, and `interface` for procedures without an interface. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
 value, values that other procedures have to give, overflow, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
 

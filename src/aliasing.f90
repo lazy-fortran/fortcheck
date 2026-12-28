@@ -2,13 +2,18 @@
 ! them, the other one may have the old or the new value: compilers rely on the promise that this does not happen.
 ! It is worse if the procedure moves the memory that an argument is in. A copy helps: (x) instead of x.
 module aliasing
+  use, intrinsic :: iso_fortran_env, only: int64
   use fortran_tokens, only: token
   use messages, only: advise
   use tree, only: node, nodes, e_name, e_member, e_call, e_element, e_part, e_substring, e_literal, e_unary, e_binary, e_parentheses, &
                   e_section, e_empty
-  use symbols, only: symbol, s_unknown, a_explicit, a_assumed_size
+  use symbols, only: symbol, types, s_unknown, s_variable, b_integer, a_explicit, a_assumed_size
+  use expressions, only: op_add, op_subtract, op_multiply
+  use constant_values, only: find_value
+  use linear_forms, only: form_record, set_constant, set_unknown_form, combine, open_forms, add_fact, is_proven
+  use flow_state, only: is_strict
   use references, only: interface_of
-  use effects, only: effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, is_outside, body, list_arguments, &
+  use effects, only: begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, is_outside, body, list_arguments, &
                      argument_limit
   implicit none
   private
@@ -51,6 +56,12 @@ contains
         else if (is_part(actual(i), actual(k)) .and. .not. starts_early(dummy(k))) then
           call compare(actual(i), own, effect_on(procedure, moved_path(p, start, path_with(0, dummy(k)))), .true., 'passed twice', &
                        is_found)
+        else if (is_strict .and. begins_with(p, start)) then
+          if (.not. is_clash(own, effect_on(procedure, moved_path(p, start, path_with(0, dummy(k)))))) cycle
+          if (are_apart(actual(i), actual(k), dummy(i), dummy(k))) cycle
+          if (k > i .and. start == p) cycle          ! reported for the other one
+          call advise(node(actual(i))%token, '[aliasing] perhaps passed twice, and it changes there')
+          is_found = .true.
         end if
       end do
     end do
@@ -165,5 +176,167 @@ contains
     end do
     answer = i == 0 .and. k == 0
   end function is_same
+
+  ! ------ Parts of the same variable
+
+  function are_apart(a, b, dummy_a, dummy_b) result(answer)      ! proven: they have no element in common
+    integer, intent(in) :: a, b, dummy_a, dummy_b
+    logical :: answer
+    integer, parameter :: depth_limit = 20
+    integer :: chain_a(depth_limit), chain_b(depth_limit), depth_a, depth_b, i, k, level, facts
+    answer = .false.
+    call open_forms()
+    facts = 0
+    call list_parts(a, chain_a, depth_a)
+    call list_parts(b, chain_b, depth_b)
+    do level = 1, min(depth_a, depth_b)
+      i = chain_a(depth_a + 1 - level)
+      k = chain_b(depth_b + 1 - level)
+      if (node(i)%kind == e_member .and. node(k)%kind == e_member) then
+        answer = node(i)%symbol /= node(k)%symbol
+      else if (is_indexed(i) .and. is_indexed(k)) then
+        if ((i == a .and. goes_on(i, dummy_a)) .or. (k == b .and. goes_on(k, dummy_b))) return
+        call add_lengths(i, facts)
+        call add_lengths(k, facts)
+        i = node(node(i)%child)%next
+        k = node(node(k)%child)%next
+        do while (i > 0 .and. k > 0 .and. .not. answer)
+          answer = is_behind(i, k, facts) .or. is_behind(k, i, facts)
+          i = node(i)%next
+          k = node(k)%next
+        end do
+      else
+        return
+      end if
+      if (answer) return
+    end do
+  end function are_apart
+
+  subroutine list_parts(n, chain, depth)             ! from the last part to the first, without the name. Too many: depth 0
+    integer, intent(in) :: n
+    integer, intent(out) :: chain(:), depth
+    integer :: part
+    chain = 0
+    depth = 0
+    part = n
+    do while (node(part)%kind /= e_name)
+      if (depth == size(chain)) then
+        depth = 0
+        return
+      end if
+      depth = depth + 1
+      chain(depth) = part
+      part = node(part)%child
+    end do
+  end subroutine list_parts
+
+  function is_indexed(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    answer = any(node(n)%kind == [e_element, e_part, e_substring])
+  end function is_indexed
+
+  function goes_on(n, dummy) result(answer)          ! x(i) for an array: the dummy gets the elements behind it as well
+    integer, intent(in) :: n, dummy
+    logical :: answer
+    answer = node(n)%kind == e_element .and. symbol(dummy)%rank /= 0
+  end function goes_on
+
+  subroutine add_lengths(n, facts)                   ! x(first:last): first <= last, because an empty part has nothing in common with others
+    integer, intent(in) :: n
+    integer, intent(inout) :: facts
+    type(form_record) :: low, high, length
+    integer :: i
+    i = node(node(n)%child)%next
+    do while (i > 0)
+      if (node(i)%kind == e_section) then
+        call find_end(i, .false., low)
+        call find_end(i, .true., high)
+        call combine(high, -1_int64, low, 0_int64, length)
+        call add_fact(length, facts)
+      end if
+      i = node(i)%next
+    end do
+  end subroutine add_lengths
+
+  function is_behind(i, k, facts) result(answer)     ! all values of the index i are larger than those of k
+    integer, intent(in) :: i, k, facts
+    logical :: answer
+    type(form_record) :: low, high, distance
+    call find_end(i, .false., low)
+    call find_end(k, .true., high)
+    call combine(low, -1_int64, high, -1_int64, distance)
+    answer = is_proven(distance, facts)
+  end function is_behind
+
+  subroutine find_end(n, is_last, f)                 ! the smallest or largest value of an index
+    integer, intent(in) :: n
+    logical, intent(in) :: is_last
+    type(form_record), intent(out) :: f
+    integer :: first, last, step
+    integer(int64) :: by
+    logical :: is_known, is_down
+    if (node(n)%kind /= e_section) then
+      call form_of(n, f)
+      return
+    end if
+    first = node(n)%child
+    last = node(first)%next
+    step = node(last)%next
+    is_down = .false.
+    if (step > 0) then
+      if (node(step)%kind /= e_empty) then
+        call find_value(step, by, is_known)
+        if (.not. is_known) then
+          call set_unknown_form(f)
+          return
+        end if
+        is_down = by < 0
+      end if
+    end if
+    call form_of(merge(last, first, is_last .neqv. is_down), f)
+  end subroutine find_end
+
+  recursive subroutine form_of(n, f)                 ! the arguments of a call get their values at the same time: a variable has one
+    integer, intent(in) :: n
+    type(form_record), intent(out) :: f
+    type(form_record) :: a, b, zero
+    integer(int64) :: value
+    integer :: s
+    logical :: is_known
+    call set_unknown_form(f)
+    if (node(n)%kind == e_empty) return
+    call find_value(n, value, is_known)
+    if (is_known) then
+      call set_constant(value, f)
+      return
+    end if
+    select case (node(n)%kind)
+    case (e_name)
+      s = node(n)%symbol
+      if (s == 0) return
+      if (symbol(s)%kind /= s_variable .or. symbol(s)%rank /= 0 .or. symbol(s)%type == 0) return
+      if (types(symbol(s)%type)%base /= b_integer) return
+      f%is_known = .true.
+      f%terms = 1
+      f%unknown(1) = s
+      f%factor(1) = 1
+    case (e_parentheses)
+      call form_of(node(n)%child, f)
+    case (e_binary)
+      call form_of(node(n)%child, a)
+      call form_of(node(node(n)%child)%next, b)
+      call set_constant(0_int64, zero)
+      if (node(n)%symbol == op_add) then
+        call combine(a, 1_int64, b, 0_int64, f)
+      else if (node(n)%symbol == op_subtract) then
+        call combine(a, -1_int64, b, 0_int64, f)
+      else if (node(n)%symbol == op_multiply .and. a%is_known .and. a%terms == 0) then
+        call combine(zero, a%value, b, 0_int64, f)
+      else if (node(n)%symbol == op_multiply .and. b%is_known .and. b%terms == 0) then
+        call combine(zero, b%value, a, 0_int64, f)
+      end if
+    end select
+  end subroutine form_of
 
 end module aliasing

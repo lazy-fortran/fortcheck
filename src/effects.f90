@@ -23,7 +23,7 @@ module effects
   use parallel_regions, only: is_written_by_all, is_common_place, is_reached_by_all, is_protected, is_kept, region_at
   implicit none
   private
-  public :: find_effects, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, body, list_arguments, &
+  public :: find_effects, begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, body, list_arguments, &
             base_of, is_outside, argument_limit, races, effect, first_effect
 
   integer, parameter :: reads = 1, changes = 2
