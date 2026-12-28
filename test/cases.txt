@@ -2304,3 +2304,50 @@ contains
     end do
   end subroutine right
 end module m
+--- strict: parts of one variable in a call are proven to be apart
+... strict
++++ a.f90
+module sections
+  implicit none
+  type :: part
+    real :: x(4), y(4)
+  end type part
+contains
+  subroutine add(a, b)
+    real, intent(inout) :: a(:)
+    real, intent(in) :: b(:)
+    integer :: i
+    do i = 1, min(size(a), size(b))
+      a(i) = a(i) + b(i)
+    end do
+  end subroutine add
+  subroutine move(a, b)
+    real, intent(inout) :: a
+    real, intent(in) :: b
+    a = 0
+    a = a + b
+  end subroutine move
+  subroutine both(x, p, k, n)
+    real, intent(inout) :: x(:)
+    type(part), intent(inout) :: p(:)
+    integer, intent(in) :: k, n
+    !$fo require(k >= 1 .and. k <= size(p) .and. k + 9 <= size(x))
+    !$fo require(n >= 10 .and. n <= size(p) .and. 6*n <= size(x))
+    call add(x(1:5), x(k:k + 4))
+    call add(x(1:5), x(3:7))
+    call move(x(k), x(n))
+    call add(p(k)%x, p(n)%x)
+    call add(x(1:5), x(6:10))
+    call add(x(k:k + 4), x(k + 5:k + 9))
+    call add(x(2*n + 1:3*n), x(n + 1:2*n))
+    call add(x(5*n + 1:6*n), x(n + 1:2*n))
+    call add(x(5:1:-1), x(6:10))
+    call move(x(k), x(k + 1))
+    call add(p(k)%x, p(n)%y)
+    call add(x(1:5), (x(k:k + 4)))
+  end subroutine both
+end module sections
+=> a.f90:27:23: perhaps passed twice, and it changes there
+=> a.f90:28:23: perhaps passed twice, and it changes there
+=> a.f90:29:22: perhaps passed twice, and it changes there
+=> a.f90:30:26: perhaps passed twice, and it changes there
