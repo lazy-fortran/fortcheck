@@ -17,7 +17,7 @@ module index_flow
                           r_common_stmt, r_equivalence_stmt, r_volatile_stmt, r_namelist_stmt, r_main_program, &
                           r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, r_execution_part, &
                           r_case_value_range, r_case_value
-  use symbols, only: symbol, symbols_used, types, entry, scope, s_component, s_constant, b_integer, b_logical, &
+  use symbols, only: symbol, symbols_used, types, entry, scope, s_component, s_constant, b_integer, b_logical, is_unsigned, &
                      b_character
   use intrinsics, only: i_size, i_max, i_min, i_lbound, i_ubound, i_len
   use constant_values, only: find_value
@@ -159,17 +159,23 @@ contains
     base = types(symbol(s)%type)%base
     if (symbol(s)%rank > 0 .or. base == b_character) then
       forms_of(k) = 1 + 2*symbol(s)%rank
-    else if (base == b_integer .and. .not. (symbol(s)%is_pointer .or. symbol(s)%is_target .or. symbol(s)%is_allocatable .or. &
+    else if (is_signed(symbol(s)%type) .and. .not. (symbol(s)%is_pointer .or. symbol(s)%is_target .or. symbol(s)%is_allocatable .or. &
                                             is_named .or. is_aliased(s))) then
       forms_of(k) = 1
     end if
   end subroutine open_forms_of
 
+  function is_signed(type) result(answer)            ! an integer whose sums do not begin again at 0
+    integer, intent(in) :: type
+    logical :: answer
+    answer = types(type)%base == b_integer .and. .not. is_unsigned(type)
+  end function is_signed
+
   function is_counted(k) result(answer)              ! the form is the value of an integer
     integer, intent(in) :: k
     logical :: answer
     answer = forms_of(k) == 1 .and. symbol(variable(k))%rank == 0
-    if (answer) answer = types(symbol(variable(k))%type)%base == b_integer
+    if (answer) answer = is_signed(symbol(variable(k))%type)
   end function is_counted
 
   function is_changing(k) result(answer)             ! bounds that change when the program runs
@@ -387,7 +393,7 @@ contains
     logical :: is_known
     call set_unknown_form(f)
     if (node(n)%kind == e_empty .or. node(n)%type == 0 .or. is_dead()) return
-    if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
+    if (.not. is_signed(node(n)%type) .or. node(n)%rank /= 0) return
     call find_constant(n, value, is_known)
     if (is_known) then
       call set_constant(value, f)
@@ -584,7 +590,7 @@ contains
     a = node(n)%child
     b = node(a)%next
     if (node(a)%type == 0 .or. node(b)%type == 0) return
-    answer = types(node(a)%type)%base == b_integer .and. types(node(b)%type)%base == b_integer .and. node(a)%rank == 0 .and. &
+    answer = is_signed(node(a)%type) .and. is_signed(node(b)%type) .and. node(a)%rank == 0 .and. &
              node(b)%rank == 0
   end function is_comparison
 
@@ -964,7 +970,7 @@ contains
     integer, intent(in) :: n
     type(form_record) :: f
     if (silent > 0 .or. is_dead() .or. node(n)%type == 0) return
-    if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
+    if (.not. is_signed(node(n)%type) .or. node(n)%rank /= 0) return
     call form_of(n, f)
     call check_range(n, node(n)%type, f)
     if (is_strict) call prove_range(n, f)
@@ -1003,7 +1009,7 @@ contains
     integer(int64) :: largest
     largest = 0
     if (type == 0) return
-    if (types(type)%base == b_integer .and. types(type)%kind >= 1 .and. types(type)%kind <= 4) &
+    if (is_signed(type) .and. types(type)%kind >= 1 .and. types(type)%kind <= 4) &
       largest = 2_int64**(8*types(type)%kind - 1) - 1
   end function largest_of
 
@@ -1014,7 +1020,7 @@ contains
     integer(int64) :: largest
     integer :: old_facts, where
     if (silent > 0 .or. is_dead() .or. .not. f%is_known .or. type == 0) return
-    if (types(type)%base /= b_integer .or. types(type)%kind < 1 .or. types(type)%kind > 4 .or. is_reported(n)) return
+    if (.not. is_signed(type) .or. types(type)%kind < 1 .or. types(type)%kind > 4 .or. is_reported(n)) return
     largest = 2_int64**(8*types(type)%kind - 1) - 1
     call set_constant(largest + 1, limit)
     call combine(f, -1_int64, limit, 0_int64, distance)

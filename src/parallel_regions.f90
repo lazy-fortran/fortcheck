@@ -12,7 +12,7 @@ module parallel_regions
                           r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
                           r_cycle_stmt, r_exit_stmt, r_return_stmt, r_goto_stmt
   use symbols, only: symbol, symbols_used, scope, s_variable, s_constant, s_module
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   implicit none
   private
   public :: open_regions, region_at, is_in_tree, is_protected, is_private, is_written_by_all, is_common_place, &

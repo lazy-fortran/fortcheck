@@ -10,7 +10,7 @@ module failure_paths
   use references, only: interface_of, procedure_named
   use rule_numbers, only: r_main_program, r_program_stmt, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
                           r_execution_part, r_stop_stmt, r_error_stop_stmt, r_stop_code, r_assignment_stmt, r_include_stmt
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   use symbols, only: symbol, symbols_used, scope, specific, types, global_scope, b_character, s_subroutine, s_function, s_generic, &
                      s_binding, s_unknown, s_module
   use unused_names, only: is_open, open_name, newest_open

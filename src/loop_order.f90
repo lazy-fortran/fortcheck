@@ -9,7 +9,7 @@ module loop_order
   use tree, only: node, e_name, e_element, e_call
   use rule_numbers, only: r_do_construct, r_loop_control, r_block, r_call_stmt, r_read_stmt, r_write_stmt, r_print_stmt, r_exit_stmt, &
                           r_cycle_stmt, r_return_stmt, r_goto_stmt, r_stop_stmt, r_error_stop_stmt
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   implicit none
   private
   public :: find_loop_order

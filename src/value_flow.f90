@@ -33,9 +33,9 @@ module value_flow
   use intrinsics, only: intrinsic, c_inquiry, x_nothing, i_allocated, i_associated, i_present, i_move_alloc, i_size, i_shape, &
                         i_lbound, i_ubound, i_len, i_transfer, i_null, i_trim, i_repeat
   use references, only: interface_of, dummy_number, n_kind, n_len
-  use array_sizes, only: is_control
+  use constant_values, only: is_control
   use transfers, only: is_given
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   use linear_forms, only: form_record, open_forms
   use flow_state, only: number, variable_limit, count, own_count, variable, state, room, silent, is_dead, kill, &
                         get_state, set_state, join, join_at, add_from, form_place, is_strict, pointers, pointer_at, count_pointers, &
@@ -1410,6 +1410,7 @@ contains
     name = control_of(n)
     if (name == 0) return
     call open_counted(name, 0)
+    call give_value(name, .false.)                   ! in input and output it is the variable around the statement
     call forget_named(node(name)%token)
     call start_round(variable_at(name))
   end subroutine open_implied
