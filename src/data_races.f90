@@ -13,7 +13,7 @@ module data_races
                               is_reached_by_all, is_kept, mark_changed
   implicit none
   private
-  public :: find_races
+  public :: find_races, written_by
 
 contains
 
