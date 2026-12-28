@@ -11,7 +11,7 @@ module unreachable
                           r_associate_construct, r_block_construct, r_critical_construct, r_change_team_construct, r_loop_control, &
                           r_exit_stmt, r_cycle_stmt, r_return_stmt, r_stop_stmt, r_error_stop_stmt, r_goto_stmt, &
                           r_arithmetic_if_stmt, r_format_stmt, r_data_stmt, r_entry_stmt, r_include_stmt
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   implicit none
   private
   public :: find_unreachable

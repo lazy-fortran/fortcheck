@@ -18,7 +18,7 @@ module effects
                      intent_out
   use intrinsics, only: intrinsic, c_inquiry, x_nothing, i_move_alloc
   use references, only: interface_of, dummy_number
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   use transfers, only: is_given
   use parallel_regions, only: is_written_by_all, is_common_place, is_reached_by_all, is_protected, is_kept, region_at
   implicit none

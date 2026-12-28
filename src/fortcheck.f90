@@ -75,8 +75,23 @@ contains
             end do
         end do
         call sort_messages(files, messages)
-        messages = pack(messages, [(.not. is_left_out(messages(i), options), i=1, size(messages))])
+        messages = pack(messages, [(.not. (is_left_out(messages(i), options) .or. is_said(messages, i)), i=1, size(messages))])
     end subroutine check_files
+
+    pure logical function is_said(messages, i)
+        !! Each instance of a template has the mistakes of its text again.
+        type(message_t), intent(in) :: messages(:)      !! sorted
+        integer, intent(in) :: i
+        integer :: k
+
+        is_said = .false.
+        do k = i - 1, 1, -1
+            if (messages(k)%line /= messages(i)%line .or. messages(k)%column /= messages(i)%column) return
+            if (messages(k)%file /= messages(i)%file) return
+            is_said = messages(k)%reason == messages(i)%reason
+            if (is_said) return
+        end do
+    end function is_said
 
     logical function is_left_out(message, options)
         !! Advice about generated files, whose text nobody changes, and what does not matter in tests: they compare

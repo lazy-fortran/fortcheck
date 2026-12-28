@@ -2575,3 +2575,62 @@ program a
   open (10, file='x', iostat=ios)
 end program a
 => a.f90:4:30: nobody looks at this status: ios
+--- an internal procedure in an internal procedure
++++ a.f90
+program a
+  implicit none
+  call b()
+contains
+  subroutine b()
+    call c()
+  contains
+    subroutine c()
+      print *, 1
+    end subroutine c
+  end subroutine b
+end program a
+=> a.f90:7:3: internal procedure in an internal procedure
+--- integers without sign begin again at 0
++++ a.f90
+!$fo language(gnu)
+program a
+  implicit none
+  unsigned :: u
+  integer :: i
+  u = 4294967295u
+  u = u + 1u
+  u = 0u
+  u = u - 1u
+  i = 2147483647
+  i = i + 1
+  print *, u, i
+end program a
+=> a.f90:11:9: outside the range of this kind of integer
+--- a mistake in a template is said once for all instances
++++ a.f90
+!$fo language(2028)
+module a
+  implicit none
+  template t(k)
+    deferred type :: k
+  contains
+    subroutine show(x)
+      type(k), intent(in) :: x
+      integer :: i
+      print *, i
+    end subroutine show
+  end template t
+  instantiate t{integer}, only: s => show
+  instantiate t{real}, only: r => show
+end module a
+=> a.f90:10:16: has no value here: i
+--- the index of input and output is a variable that gets values there
++++ a.f90
+program a
+  implicit none
+  integer :: x(3), i, j, k
+  read (*, *) (x(i), i = 1, 3)
+  print *, (x(j), j = 1, 3), i, j
+  print *, k, (x(k), k = 1, 3)
+end program a
+=> a.f90:6:12: has no value here: k

@@ -12,7 +12,7 @@ module iterations
   use symbols, only: symbol, s_constant, s_variable
   use intrinsics, only: intrinsic, c_inquiry
   use constant_values, only: find_value
-  use statements_meaning, only: child_of_kind
+  use tree, only: child_of_kind
   use effects, only: base_of
   use data_races, only: written_by
   use parallel_regions, only: is_in_tree, is_divided_loop, loop_inside, is_reached_by_all, is_protected, is_private, region_at, &
