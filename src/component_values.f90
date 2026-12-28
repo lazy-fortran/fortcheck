@@ -377,7 +377,7 @@ contains
       if (at > 0) then
         if (path_of(actual(at)) > 0) &
           call read_path(moved_path((need(e)%path), path_with(0, variable), path_of(actual(at))), node(actual(at))%token, &
-                         by_call, need(e)%is_state)
+                         by_call, (need(e)%is_state))
       else if (is_outside(variable, procedure)) then
         call read_path((need(e)%path), node(n)%token, by_call, (need(e)%is_state))
       end if
