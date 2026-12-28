@@ -2351,3 +2351,104 @@ end module sections
 => a.f90:28:23: perhaps passed twice, and it changes there
 => a.f90:29:22: perhaps passed twice, and it changes there
 => a.f90:30:26: perhaps passed twice, and it changes there
+--- two variables that free the same memory
++++ a.f90
+module memory
+  implicit none
+  type :: owner
+    integer, pointer :: x => null()
+  contains
+    final :: free
+  end type owner
+  type :: viewer
+    integer, pointer :: x => null()
+  contains
+    final :: forget
+  end type viewer
+  type, extends(owner) :: named
+    integer :: number = 0
+  end type named
+  type :: safe
+    integer, pointer :: x => null()
+  contains
+    procedure :: assign
+    generic :: assignment(=) => assign
+    final :: free_safe
+  end type safe
+contains
+  subroutine free(o)
+    type(owner), intent(inout) :: o
+    if (associated(o%x)) deallocate (o%x)
+  end subroutine free
+  function make() result(o)
+    type(owner) :: o
+    allocate (o%x)
+    o%x = 5
+  end function make
+  subroutine copy()
+    type(owner) :: a, b
+    allocate (a%x)
+    b = a
+  end subroutine copy
+  subroutine result()
+    type(owner) :: b
+    b = make()
+    print *, b%x
+  end subroutine result
+  subroutine given()
+    type(owner) :: a, b
+    allocate (a%x)
+    b = a
+    a%x => null()
+  end subroutine given
+  subroutine built()
+    type(owner) :: b
+    integer, pointer :: p
+    allocate (p)
+    b = owner(p)
+  end subroutine built
+  subroutine forget(o)
+    type(viewer), intent(inout) :: o
+    nullify (o%x)
+  end subroutine forget
+  subroutine free_safe(o)
+    type(safe), intent(inout) :: o
+    if (associated(o%x)) deallocate (o%x)
+  end subroutine free_safe
+  subroutine assign(a, b)
+    class(safe), intent(inout) :: a
+    type(safe), intent(in) :: b
+    allocate (a%x, source=b%x)
+  end subroutine assign
+  subroutine others(a, b, c, d, e, f)
+    type(viewer), intent(inout) :: a, b
+    type(safe), intent(inout) :: c, d
+    type(named), intent(inout) :: e, f
+    a = b
+    c = d
+    e = f
+  end subroutine others
+end module memory
+=> a.f90:36:9: both variables free the same memory, so the type needs assignment(=): a
+=> a.f90:40:13: the result and the variable free the same memory, so the type needs assignment(=)
+=> a.f90:74:9: both variables free the same memory, so the type needs assignment(=): f
+--- a status in a main program that nobody looks at
++++ p.f90
+module m
+  implicit none
+contains
+  subroutine work(n, ierr)
+    integer, intent(in) :: n
+    integer, intent(out) :: ierr
+    ierr = merge(1, 0, n > 3)
+  end subroutine work
+end module m
+program p
+  use m
+  implicit none
+  integer :: ierr, n
+  read (*, *) n
+  call work(n, ierr)
+  print *, n
+end program p
+=> p.f90:15:16: nobody looks at this status: ierr

@@ -10,7 +10,7 @@ module ignored_status
   use rule_numbers, only: r_function_subprogram, r_subroutine_subprogram, r_main_program, r_separate_module_subprogram, r_block, &
                           r_execution_part, r_assignment_stmt, r_call_stmt, r_return_stmt, r_exit_stmt, r_cycle_stmt, r_goto_stmt, &
                           r_computed_goto_stmt, r_arithmetic_if_stmt
-  use symbols, only: symbol, symbols_used, types, s_variable, s_unknown, s_module, scope, b_integer, b_logical, b_derived, intent_out
+  use symbols, only: symbol, symbols_used, types, s_variable, s_unknown, s_module, s_program, scope, b_integer, b_logical, b_derived, intent_out
   use references, only: interface_of
   use effects, only: list_arguments, argument_limit
   use unused_names, only: is_open, open_name, newest_open
@@ -168,14 +168,14 @@ contains
     logical :: answer
     integer :: place, owner
     answer = .false.
-    if (symbol(s)%kind /= s_variable .or. symbol(s)%argument > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_target .or. &
-        symbol(s)%is_saved) return
+    if (symbol(s)%kind /= s_variable .or. symbol(s)%argument > 0 .or. symbol(s)%is_pointer .or. symbol(s)%is_target) return
     place = symbol(s)%scope
     do while (scope(place)%is_block)
       place = scope(place)%outer
     end do
     owner = scope(place)%owner
     if (owner == 0) return
+    if (symbol(s)%is_saved .and. symbol(owner)%kind /= s_program) return
     answer = symbol(owner)%kind /= s_module .and. symbol(owner)%result /= s
   end function is_own
 
