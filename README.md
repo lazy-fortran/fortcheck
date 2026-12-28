@@ -61,12 +61,12 @@ subroutine take(from, first, part)
 `!$fo invariant(...)` holds in every round of a loop, `!$fo assume(...)` is believed without a check. Reported is a call, a return or a round that breaks the condition on
 every way that leads to it.
 
-With `--strict`, every place is reported that is not proven to be right: indices, substrings, memory, contracts, values that are given on some ways only, and
+With `--strict`, every place is reported that is not proven to be right: indices, substrings, sums and products of integers, memory, contracts, values that are given on some ways only, and
 procedures with `goto` or `entry`. Two parts of one array in a call are reported too if they are not proven to be apart, such as
 `x(1:5)` and `x(k:k + 4)`, and one of them changes. So is a `select case` without `case default` if
 its cases are constants of one declaration or `enum` and one of these is missing. Pointers, parallel regions and calls to C are reported too, unless the file has a line such as
 `!$fo unsafe(pointer): the list is freed in close_list`. The other kinds are `omp`, `ffi`, `size` for text and array arguments with a size of their own, and `interface` for procedures without an interface. A place counts as right behind its first report, so each cause appears once. Not covered yet are elements of an array without a
-value, values that other procedures have to give, overflow, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
+value, values that other procedures have to give, 64-bit integers that leave their range, and pointers whose memory is perhaps gone. So a program without a report is not proven to be safe.
 
 [Safe Fortran](https://github.com/lazy-fortran/standard/blob/main/docs/safe-fortran.md) defines rules, levels and contracts, [PLAN.md](PLAN.md) the order of work and the
 [design of the toolchain](https://github.com/lazy-fortran/.github/blob/main/TOOLCHAIN.md) the borders to the other projects.

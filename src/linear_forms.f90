@@ -21,6 +21,7 @@ module linear_forms
   type(form_record), allocatable :: form(:)          ! that belong to variables
   integer :: forms
   integer :: unknowns                                ! younger ones have larger numbers
+  integer(int64), allocatable :: largest(:)          ! of an unknown from a variable, whose smallest value is -largest - 1. 0: no limit
 
   integer, parameter :: fact_limit = 100000
   type(form_record), allocatable :: fact(:)
@@ -35,7 +36,7 @@ module linear_forms
 contains
 
   subroutine open_forms()                            ! for each procedure
-    if (.not. allocated(form)) allocate (form(form_limit), fact(fact_limit), fact_before(fact_limit))
+    if (.not. allocated(form)) allocate (form(form_limit), fact(fact_limit), fact_before(fact_limit), largest(1000))
     forms = 0
     unknowns = 0
     facts = 0
@@ -55,10 +56,14 @@ contains
     f%is_known = .false.
   end subroutine set_unknown_form
 
-  subroutine set_new(f)                              ! a value of which nothing is known
+  subroutine set_new(f, limit)                       ! a value of which nothing is known, but perhaps its largest value
     type(form_record), intent(out) :: f
+    integer(int64), intent(in), optional :: limit
     call set_constant(0_int64, f)
     unknowns = unknowns + 1
+    if (unknowns > size(largest)) largest = [largest, largest]
+    largest(unknowns) = 0
+    if (present(limit)) largest(unknowns) = limit
     f%terms = 1
     f%unknown(1) = unknowns
     f%factor(1) = 1
@@ -168,8 +173,8 @@ contains
     type(form_record) :: rest
     integer :: i, k
     integer(int64) :: factor
-    answer = f%terms == 0 .and. f%value >= 0
-    if (f%terms == 0 .or. depth == 0) return
+    answer = is_never_negative(f)
+    if (answer .or. f%terms == 0 .or. depth == 0) return
     i = last
     do while (i > 0 .and. .not. answer .and. steps < step_limit)
       k = place_in(fact(i), f%unknown(1))
@@ -184,5 +189,20 @@ contains
       i = fact_before(i)
     end do
   end subroutine prove
+
+  function is_never_negative(f) result(answer)       ! whatever its variables contain
+    type(form_record), intent(in) :: f
+    logical :: answer
+    integer(int64) :: lowest, limit
+    integer :: i
+    lowest = f%value
+    answer = .false.
+    do i = 1, f%terms
+      limit = largest(f%unknown(i))
+      if (limit == 0) return
+      lowest = lowest - abs(f%factor(i))*(limit + merge(1, 0, f%factor(i) > 0))
+    end do
+    answer = lowest >= 0
+  end function is_never_negative
 
 end module linear_forms

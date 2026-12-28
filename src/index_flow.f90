@@ -8,7 +8,7 @@ module index_flow
   use messages, only: note, advise
   use tree, only: node, e_name, e_unary, e_binary, e_member, e_section, e_named, e_images, e_empty, e_parentheses, e_element, &
                   e_part, e_substring, e_intrinsic, e_call
-  use expressions, only: operator_at, w_not, op_and, op_or, op_multiply, op_add, op_subtract, op_equal, op_not_equal, op_less, &
+  use expressions, only: operator_at, w_not, op_and, op_or, op_multiply, op_divide, op_add, op_subtract, op_equal, op_not_equal, op_less, &
                          op_less_equal, op_greater, op_greater_equal
   use rule_numbers, only: r_module, r_submodule, r_derived_type_def, r_interface_block, &
                           r_attr_spec, r_component_attr_spec, r_entity_decl, &
@@ -202,7 +202,7 @@ contains
     if (forms_of(k) == 0 .or. is_dead()) return
     if (state(form_place(k)) > 0) return
     if (is_counted(k)) then
-      call set_new(f)
+      call set_new(f, largest_of(symbol(variable(k))%type))
       call store_form(f, state(form_place(k)))
     else
       call store_declared(k)
@@ -784,7 +784,7 @@ contains
     type(form_record) :: f
     if (is_dead() .or. rounds < 1 .or. k == 0) return
     if (.not. is_counted(k)) return
-    call set_new(f)
+    call set_new(f, largest_of(symbol(variable(k))%type))
     call store_form(f, state(form_place(k)))
     round(rounds)%index = f
     call add_limits(rounds, f)
@@ -849,7 +849,7 @@ contains
     end if
     if (.not. is_dead()) state(facts_place()) = round(rounds)%facts
     if (has_value) then
-      call set_new(f)
+      call set_new(f, largest_of(symbol(variable(k))%type))
       call store_form(f, state(form_place(k)))
       call set_unknown_form(distance)
       if (round(rounds)%step > 0) call combine(f, -1_int64, round(rounds)%last, -1_int64, distance)
@@ -967,7 +967,45 @@ contains
     if (types(node(n)%type)%base /= b_integer .or. node(n)%rank /= 0) return
     call form_of(n, f)
     call check_range(n, node(n)%type, f)
+    if (is_strict) call prove_range(n, f)
   end subroutine check_overflow
+
+  subroutine prove_range(n, f)                       ! f is the value of n
+    integer, intent(in) :: n
+    type(form_record), intent(in) :: f
+    type(form_record) :: limit, above, below
+    integer(int64) :: largest
+    integer :: child, part
+    largest = largest_of(node(n)%type)
+    if (largest == 0 .or. operator_at(node(n)%token) == op_divide) return
+    child = node(n)%child
+    do while (child > 0)                             ! what is wrong there is the cause
+      part = child
+      do while (node(part)%kind == e_parentheses .or. node(part)%kind == e_unary)
+        part = node(part)%child
+      end do
+      if (is_reported(part)) is_reported(n) = .true.
+      child = node(child)%next
+    end do
+    if (is_reported(n)) return
+    call set_constant(largest, limit)
+    call combine(limit, -1_int64, f, 0_int64, above)
+    call combine(f, 1_int64, limit, 1_int64, below)
+    if (is_proven(above, state(facts_place())) .and. is_proven(below, state(facts_place()))) return
+    is_reported(n) = .true.
+    call advise(node(n)%token, '[not-proven] perhaps outside the range of this kind of integer')
+    call add_fact(above, state(facts_place()))       ! the statements behind it are only reached if it is right
+    call add_fact(below, state(facts_place()))
+  end subroutine prove_range
+
+  function largest_of(type) result(largest)          ! 0: no integer, or one that is too large for the sums here
+    integer, intent(in) :: type
+    integer(int64) :: largest
+    largest = 0
+    if (type == 0) return
+    if (types(type)%base == b_integer .and. types(type)%kind >= 1 .and. types(type)%kind <= 4) &
+      largest = 2_int64**(8*types(type)%kind - 1) - 1
+  end function largest_of
 
   subroutine check_range(n, type, f)                 ! the value f of n fits into this type of integer
     integer, intent(in) :: n, type
