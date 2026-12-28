@@ -6,6 +6,7 @@ module fortcheck_worker
     use contracts, only: find_contracts
     use data_races, only: find_races
     use iterations, only: find_shared_elements
+    use owners, only: find_second_owners
     use effects, only: find_effects
     use failure_paths, only: find_idle_programs
     use flow_state, only: is_strict
@@ -95,6 +96,7 @@ contains
         call open_regions()
         call find_effects()
         call find_aliases()
+        call find_second_owners()
         call find_races(program_nodes)
         call find_shared_elements(program_nodes)
         call find_ignored_status(open_names)

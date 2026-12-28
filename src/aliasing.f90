@@ -13,8 +13,8 @@ module aliasing
   use linear_forms, only: form_record, set_constant, set_unknown_form, combine, open_forms, add_fact, is_proven
   use flow_state, only: is_strict
   use references, only: interface_of
-  use effects, only: begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, is_outside, body, list_arguments, &
-                     argument_limit
+  use effects, only: begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, &
+                     is_outside, body, list_arguments, argument_limit
   implicit none
   private
   public :: find_aliases
