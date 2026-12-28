@@ -37,9 +37,9 @@ end module shapes
   integer :: n, n
 => p.f90:8:17: not declared: missing
 => p.f90:9:7: needs a logical value
-=> p.f90:10:5: the types do not fit together
+=> p.f90:10:5: the types do not fit together (character to real(4))
 => p.f90:12:6: not declared: i
-=> p.f90:15:7: does not fit from here
+=> p.f90:15:7: unexpected ('(')
 => p.f90:16:15: not declared: bad
 => m.f90:6:27: an allocatable variable cannot start with a value
 => m.f90:11:15: no component of this type: z
@@ -60,7 +60,7 @@ contains
     x = f(1, 2) + y
   end subroutine s
 end module m
-=> a.f90:5:12: does not fit from here
+=> a.f90:5:12: unexpected (',')
 => a.f90:11:19: not declared: y
 => a.f90:4:27: an argument without intent: next
 --- a construct with a mistake in its first statement keeps its body
@@ -78,7 +78,7 @@ program p
   end do
 end program p
 => a.f90:6:10: wrong number of indices
-=> a.f90:7:7: the types do not fit together
+=> a.f90:7:7: the types do not fit together (character to integer(4))
 => a.f90:8:14: needs a logical value
 --- one message for a missing end
 +++ a.f90
@@ -2082,7 +2082,7 @@ c     which the letter in column 1 makes a comment
       INTENT(INOUT) A
       LOGICAL
      1  B
-=> p.f:4:7: the types do not fit together
+=> p.f:4:7: the types do not fit together (logical(4) to integer(4))
 --- strict: arguments whose size a caller can miss, and procedures without an interface
 ... strict
 +++ sizes.f90
