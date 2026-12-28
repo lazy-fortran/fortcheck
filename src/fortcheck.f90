@@ -11,7 +11,7 @@ module fortcheck
     use fortstd_system, only: file_write_all, folder_create_temporary, folder_remove_tree
     implicit none
     private
-    public :: check_options_t, input_options_t, message_t, check_files, message_text, is_generated, is_urgent
+    public :: check_options_t, input_options_t, message_t, check_files, message_text, is_generated
 
     type :: check_options_t
         type(input_options_t) :: input
@@ -77,15 +77,6 @@ contains
         call sort_messages(files, messages)
         messages = pack(messages, [(.not. is_left_out(messages(i), options), i=1, size(messages))])
     end subroutine check_files
-
-    elemental logical function is_urgent(message)
-        !! Stops also a short check during the work: errors, and the advice that has no findings in our projects any more.
-        type(message_t), intent(in) :: message
-
-        is_urgent = .not. message%is_advice
-        if (is_urgent) return
-        is_urgent = any(message%rule == [character(len=16) :: 'unused-import', 'cannot-fail', 'data-race', 'dangling-pointer'])
-    end function is_urgent
 
     logical function is_left_out(message, options)
         !! Advice about generated files, whose text nobody changes, and what does not matter in tests: they compare
