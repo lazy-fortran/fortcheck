@@ -2899,3 +2899,29 @@ end subroutine work
 subroutine play()
 end subroutine play
 => b.f90:1:12: a module has this name too, which the standard forbids: work
+--- a function in an inquiry gives its argument a value
++++ a.f90
+module a
+  use iso_c_binding, only: c_associated, c_char, c_ptr
+  implicit none
+  private
+  public :: get
+  interface
+    function fill(text) result(p) bind(c, name='fill')
+      import :: c_char, c_ptr
+      character(kind=c_char), intent(inout) :: text(*)
+      type(c_ptr) :: p
+    end function fill
+  end interface
+contains
+  subroutine get(first, second)
+    character(len=3), intent(out) :: first, second
+    character(len=9) :: text, other
+    first = ''
+    second = ''
+    if (.not. c_associated(fill(text))) return
+    first = text(1:3)
+    second = other(1:3)
+  end subroutine get
+end module a
+=> a.f90:21:14: has no value here: other

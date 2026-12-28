@@ -1855,6 +1855,8 @@ contains
           call read_indices(a)
           if (root /= a .or. needs_place(i) .or. (i == i_len .and. has_open_length(root))) &
             call check_place(root, number(node(root)%symbol))
+        else if (node(a)%kind == e_call) then        ! it runs and can give its arguments values
+          call read_value(a)
         end if
       else if (place == 1 .and. token(node(node(n)%child)%token)%value == w_ieee_value) then       ! only its kind
       else if (place == 2 .and. (i == i_transfer .or. (is_inquiry(i) .and. .not. needs_place(i)))) then
