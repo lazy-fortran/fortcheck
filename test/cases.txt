@@ -2221,3 +2221,86 @@ program p
   t = product(t, t)
   print *, t%number
 end program p
+--- iterations of a parallel loop that use the same element
++++ a.f90
+module m
+  implicit none
+  integer, parameter :: k = 8
+  type :: point
+    real :: x, y
+  end type point
+contains
+  subroutine wrong(a, b, c, p, n)
+    integer, intent(in) :: n
+    real, intent(inout) :: a(:), b(:, :), c(:)
+    type(point), intent(inout) :: p(:)
+    integer :: i, j
+    do concurrent (i = 2:n)
+      a(i) = a(i - 1) + 1
+    end do
+    do concurrent (i = 2:n, j = 1:n)
+      b(j, i) = b(j, i - 1)
+    end do
+    !$omp parallel do private(j)
+    do i = 2, n
+      do j = 1, n
+        b(j, i) = 2*b(j, 1 + i)
+      end do
+      p(i)%x = p(i - 1)%x
+    end do
+    !$omp end parallel do
+    do concurrent (i = 1:n - 1)
+      c(i) = 0
+      c(i + 1) = 1
+    end do
+  end subroutine wrong
+end module m
+=> a.f90:14:15: another iteration writes this element
+=> a.f90:17:18: another iteration writes this element
+=> a.f90:22:22: another iteration writes this element
+=> a.f90:24:24: another iteration writes this element
+=> a.f90:29:8: another iteration writes this element
+--- iterations of a parallel loop that each use their own elements
++++ a.f90
+module m
+  implicit none
+  integer, parameter :: k = 8
+  type :: point
+    real :: x, y
+  end type point
+contains
+  subroutine right(a, b, c, p, n)
+    integer, intent(in) :: n
+    real, intent(inout) :: a(:), b(:, :), c(:)
+    type(point), intent(inout) :: p(:)
+    real :: t(3)
+    integer :: i, j, l
+    do concurrent (i = 1:k)
+      a(i) = a(i + k)
+    end do
+    do concurrent (i = 2:n:2)
+      a(i) = a(i - 1)
+    end do
+    do concurrent (i = 2:n) local(t)
+      t(1) = c(i - 1)
+      t(2) = t(1)
+      a(i) = t(2) + c(i)
+    end do
+    !$omp parallel do private(l, t)
+    do i = 2, n
+      if (mod(i, 2) == 0) a(i) = a(i - 1)
+      l = 2*i
+      b(l, i) = b(l, i - 1)
+      p(i)%x = p(i - 1)%y
+      b(1, i) = b(2, i - 1)
+      t(2) = t(1)
+    end do
+    !$omp end parallel do
+    do i = 2, n
+      c(i) = c(i - 1)
+    end do
+    do concurrent (i = 2:n, mod(i, 2) == 0)
+      c(i) = c(i - 1)
+    end do
+  end subroutine right
+end module m

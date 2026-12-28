@@ -21,8 +21,8 @@ With `--tests`, programs are reported that end without an error whatever happens
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
 `atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
-the loop variable or on the variable itself, such as `if (i == 1)`, is not reported, nor is a race between a write and a read. Fixed form, `target` and
-`do concurrent` are open.
+the loop variable or on the variable itself, such as `if (i == 1)`, is not reported. In these loops
+and in `do concurrent`, an element is reported that one iteration writes and another one uses, such as `a(i) = a(i - 1)`. Fixed form and `target` are open.
 
 ```
 $ fortcheck p.f90 m.f90

@@ -5,6 +5,7 @@ module fortcheck_worker
     use aliasing, only: find_aliases
     use contracts, only: find_contracts
     use data_races, only: find_races
+    use iterations, only: find_shared_elements
     use effects, only: find_effects
     use failure_paths, only: find_idle_programs
     use flow_state, only: is_strict
@@ -95,6 +96,7 @@ contains
         call find_effects()
         call find_aliases()
         call find_races(program_nodes)
+        call find_shared_elements(program_nodes)
         call find_ignored_status(open_names)
         call find_unreachable(input)
         call find_missing_declarations(program_nodes)

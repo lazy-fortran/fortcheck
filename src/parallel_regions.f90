@@ -16,7 +16,7 @@ module parallel_regions
   implicit none
   private
   public :: open_regions, region_at, is_in_tree, is_protected, is_private, is_written_by_all, is_common_place, &
-            is_reached_by_all, is_kept, mark_changed, variable_of_loop
+            is_reached_by_all, is_kept, mark_changed, variable_of_loop, is_divided_loop, loop_inside
 
   integer, parameter :: w_parallel = 1, w_loop = 2, w_shield = 4, w_target = 8, w_end = 16
 
@@ -70,6 +70,12 @@ contains
     end do
     call add_locks()
   end subroutine open_regions
+
+  function is_divided_loop(n) result(answer)         ! its rounds are divided among the threads
+    integer, intent(in) :: n
+    logical :: answer
+    answer = is_divided(n)
+  end function is_divided_loop
 
   function is_in_tree(n) result(answer)              ! the parser has made other nodes and then gone back
     integer, intent(in) :: n
@@ -504,8 +510,9 @@ contains
   end function is_common_loop
 
   ! No condition around the statement picks a single thread or round, such as if (i == 1) or if (is_first)
-  function is_reached_by_all(n, region) result(answer)
+  function is_reached_by_all(n, region, outermost) result(answer)
     integer, intent(in) :: n, region
+    integer, intent(in), optional :: outermost       ! a loop: what is around it does not count
     logical :: answer
     integer :: outer, child, condition, before
     answer = .true.
@@ -535,6 +542,9 @@ contains
         end if
         before = node(before)%next
       end do
+      if (present(outermost)) then
+        if (outer == outermost) return
+      end if
       child = outer
       outer = parent(outer)
     end do
