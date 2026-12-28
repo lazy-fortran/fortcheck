@@ -6,7 +6,7 @@ module aliasing
   use messages, only: advise
   use tree, only: node, nodes, e_name, e_member, e_call, e_element, e_part, e_substring, e_literal, e_unary, e_binary, e_parentheses, &
                   e_section, e_empty
-  use symbols, only: symbol, s_unknown, s_binding, a_explicit, a_assumed_size
+  use symbols, only: symbol, s_unknown, a_explicit, a_assumed_size
   use references, only: interface_of
   use effects, only: effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, is_outside, body, list_arguments, &
                      argument_limit
@@ -20,7 +20,7 @@ contains
     integer :: n, procedure
     do n = 1, nodes
       if (node(n)%kind /= e_call .or. node(n)%symbol == 0) cycle
-      if (symbol(node(n)%symbol)%kind == s_unknown .or. symbol(node(n)%symbol)%kind == s_binding) cycle
+      if (symbol(node(n)%symbol)%kind == s_unknown) cycle
       procedure = interface_of(node(n)%symbol)
       if (procedure == 0) cycle
       if (body(procedure) > 0) call check_call(n, procedure)

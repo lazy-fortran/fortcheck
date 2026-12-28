@@ -2141,3 +2141,83 @@ subroutine rest(a, n)
     a(i) = 1
   end do
 end subroutine rest
+--- an element of a list to a procedure of its type that moves the list
++++ v.f90
+module vectors
+  implicit none
+  type :: vector
+    integer, allocatable :: items(:)
+    integer :: n = 0
+  contains
+    procedure :: push
+    procedure :: reserve
+    procedure :: has
+  end type vector
+contains
+  subroutine push(self, x)
+    class(vector), intent(inout) :: self
+    integer, intent(in) :: x
+    if (self%n == size(self%items)) call self%reserve(2*self%n)
+    self%n = self%n + 1
+    self%items(self%n) = x
+  end subroutine push
+  subroutine reserve(self, room)
+    class(vector), intent(inout) :: self
+    integer, intent(in) :: room
+    integer, allocatable :: grown(:)
+    allocate (grown(room))
+    grown(:self%n) = self%items(:self%n)
+    call move_alloc(grown, self%items)
+  end subroutine reserve
+  logical function has(self, x)
+    class(vector), intent(in) :: self
+    integer, intent(in) :: x
+    has = any(self%items(:self%n) == x)
+  end function has
+end module vectors
+program p
+  use vectors
+  implicit none
+  type(vector) :: v
+  allocate (v%items(1))
+  call v%push(1)
+  call v%push(v%items(1))
+  call v%push((v%items(1)))
+  print *, v%has(v%items(1))
+end program p
+=> v.f90:39:22: passed twice, and it can lose its memory there
+--- a procedure of a type changes what is behind a pointer, not the pointer
++++ a.f90
+module arenas
+  implicit none
+  type :: arena
+    integer :: used = 0
+  contains
+    procedure :: add
+  end type arena
+  type :: term
+    type(arena), pointer :: home => null()
+    integer :: number = 0
+  end type term
+contains
+  integer function add(self)
+    class(arena), intent(inout) :: self
+    self%used = self%used + 1
+    add = self%used
+  end function add
+  function product(x, y) result(z)
+    type(term), intent(in) :: x, y
+    type(term) :: z
+    z%home => x%home
+    z%number = x%home%add() + y%number
+  end function product
+end module arenas
+program p
+  use arenas
+  implicit none
+  type(arena), target :: a
+  type(term) :: t
+  t%home => a
+  t = product(t, t)
+  print *, t%number
+end program p

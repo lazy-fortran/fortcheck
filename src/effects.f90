@@ -14,7 +14,7 @@ module effects
                           r_execution_part, r_do_construct, r_forall_construct, r_assignment_stmt, r_pointer_assignment_stmt, r_nullify_stmt, r_allocate_stmt, &
                           r_allocation, r_alloc_opt, r_deallocate_stmt, r_allocate_object, r_loop_control, r_input_item, r_read_stmt, &
                           r_write_stmt, r_inquire_stmt, r_io_unit
-  use symbols, only: symbol, symbols_used, scope, entry, types, s_variable, s_unknown, s_binding, b_character, b_derived, intent_in, &
+  use symbols, only: symbol, symbols_used, scope, entry, types, s_variable, s_unknown, b_character, b_derived, intent_in, &
                      intent_out
   use intrinsics, only: intrinsic, c_inquiry, x_nothing, i_move_alloc
   use references, only: interface_of, dummy_number
@@ -642,7 +642,9 @@ contains
     do i = 1, count
       p = path_of(actual(i))
       if (p == 0) cycle
-      if (body(procedure) == 0 .or. symbol(node(n)%symbol)%kind == s_binding) then
+      if (is_pointer(actual(i)) .and. .not. symbol(dummy(i))%is_pointer) then            ! the call gets what is behind the pointer
+        call add_effect(unit, p, reads, node(n)%token, change, move, is_changed)
+      else if (body(procedure) == 0) then
         if (symbol(dummy(i))%intent == intent_in) call add_effect(unit, p, reads, node(n)%token, change, move, is_changed)
         if (symbol(dummy(i))%intent == intent_out) call add_effect(unit, p, changes, node(n)%token, change, move, is_changed)
       else if (symbol(dummy(i))%is_value) then
@@ -658,7 +660,7 @@ contains
         end do
       end if
     end do
-    if (body(procedure) == 0 .or. symbol(node(n)%symbol)%kind == s_binding .or. procedure == unit) return
+    if (body(procedure) == 0 .or. procedure == unit) return
     e = first_effect(procedure)
     do while (e > 0)
       variable = variable_of(effect(e)%path)
