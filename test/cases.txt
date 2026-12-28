@@ -2452,3 +2452,54 @@ program p
   print *, n
 end program p
 => p.f90:15:16: nobody looks at this status: ierr
+--- strict: a constant without a case
+... strict
++++ a.f90
+module shapes
+  implicit none
+  !$fo unsafe(ffi): only the constants are used
+  integer, parameter :: circle = 1, square = 2, line = 3
+  integer, parameter :: other = 4
+  enum, bind(c)
+    enumerator :: red, green
+    enumerator :: blue
+  end enum
+contains
+  subroutine show(kind, colour)
+    integer, intent(in) :: kind, colour
+    select case (kind)
+    case (circle)
+      print *, 'circle'
+    case (square)
+      print *, 'square'
+    end select
+    select case (colour)
+    case (red, green)
+      print *, 'warm'
+    end select
+    select case (kind)
+    case (circle, square)
+      print *, 'area'
+    case (line)
+      print *, 'length'
+    end select
+    select case (kind)
+    case (circle, square)
+      print *, 'area'
+    case default
+      print *, 'nothing'
+    end select
+    select case (kind)
+    case (circle, other)
+      print *, 'from two declarations'
+    end select
+    select case (colour)
+    case (red)
+      print *, 'red'
+    case (1)
+      print *, 'a number'
+    end select
+  end subroutine show
+end module shapes
+=> a.f90:13:5: no case for line: select
+=> a.f90:19:5: no case for blue: select

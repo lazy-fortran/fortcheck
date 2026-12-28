@@ -16,7 +16,7 @@ module ignored_status
   use unused_names, only: is_open, open_name, newest_open
   implicit none
   private
-  public :: find_ignored_status
+  public :: find_ignored_status, text_of
 
   logical, allocatable :: is_status(:)               ! node: a variable that gets a status
   logical, allocatable :: is_important(:)            ! symbol: named by must_use

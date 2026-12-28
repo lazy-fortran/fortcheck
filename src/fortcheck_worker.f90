@@ -20,6 +20,7 @@ module fortcheck_worker
     use ignored_status, only: find_ignored_status
     use loop_order, only: find_loop_order
     use messages, only: is_repeated
+    use missing_cases, only: find_missing_cases
     use missing_declarations, only: find_missing_declarations
     use names, only: enter_text
     use parallel_regions, only: open_regions
@@ -102,6 +103,7 @@ contains
         call find_ignored_status(open_names)
         call find_unreachable(input)
         call find_missing_declarations(program_nodes)
+        call find_missing_cases()
         call find_loop_order(program_nodes)
         call find_unsafe_places(input, program_tokens)
         stop
