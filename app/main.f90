@@ -1,5 +1,5 @@
 program main
-    !! `fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--tests] [--strict] FILE...`, for tests and trials. `fo` uses the library.
+    !! `fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--strict] FILE...`, `fo lint` uses the same library and says the same.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use fortcheck, only: check_files, check_options_t, message_t, message_text
     use fortcheck_worker, only: run_worker
@@ -57,8 +57,6 @@ contains
                 call options%input%macros%push(value_of(k))
             case ('--strict')
                 options%is_strict = .true.
-            case ('--tests')
-                options%are_tests = .true.
             case ('--limit')
                 read (arguments%items(k + 1)%s, *) options%limit
                 k = k + 1
@@ -67,10 +65,20 @@ contains
             end select
             k = k + 1
         end do
+        do k = 1, files%n
+            if (is_test(files%items(k)%s)) call options%tests%push(files%items(k)%s)
+        end do
         if (files%n > 0) return
-        write (error_unit, '(a)') 'fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--tests] [--strict] FILE...'
+        write (error_unit, '(a)') 'fortcheck [--language NAME] [-I FOLDER] [-D MACRO] [--limit N] [--strict] FILE...'
         stop 2
     end subroutine read_arguments
+
+    pure logical function is_test(file)
+        !! It is in a folder `test` or `tests`.
+        character(len=*), intent(in) :: file
+
+        is_test = index('/'//file, '/test/') > 0 .or. index('/'//file, '/tests/') > 0
+    end function is_test
 
     function value_of(k) result(text)
         integer, intent(inout) :: k

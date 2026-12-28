@@ -77,9 +77,9 @@ contains
         type(check_options_t) :: options
         call program_own(options%program, status)
         call options%arguments%push('--worker')
-        options%are_tests = are_tests
+        if (are_tests) options%tests = files
         options%is_strict = is_strict
-        if (are_tests) options%input%language = 'gnu'    ! knows exit and abort
+        if (.not. are_tests) options%input%language = '2023'
         call check_files(files, options, messages, missing, unread, is_complete, status)
         if (.not. status%ok()) error stop 'the check failed'
     end subroutine check
