@@ -1592,6 +1592,7 @@ end module m
 => a.f90:10:14: perhaps has no value: k
 => a.f90:12:5: perhaps not there: p
 => a.f90:14:14: perhaps not there: a
+=> a.f90:17:13: perhaps outside the range of this kind of integer
 => a.f90:24:3: the procedure perhaps ends here without ensure(k > 3): end
 => a.f90:25:3: nothing is known, because statements jump or a file is missing: subroutine
 --- shared variables that all threads write
@@ -2331,8 +2332,8 @@ contains
     real, intent(inout) :: x(:)
     type(part), intent(inout) :: p(:)
     integer, intent(in) :: k, n
-    !$fo require(k >= 1 .and. k <= size(p) .and. k + 9 <= size(x))
-    !$fo require(n >= 10 .and. n <= size(p) .and. 6*n <= size(x))
+    !$fo require(k >= 1 .and. k <= size(p) .and. k + 9 <= size(x) .and. k <= 1000)
+    !$fo require(n >= 10 .and. n <= size(p) .and. 6*n <= size(x) .and. n <= 1000)
     call add(x(1:5), x(k:k + 4))
     call add(x(1:5), x(3:7))
     call move(x(k), x(n))
@@ -2503,3 +2504,40 @@ contains
 end module shapes
 => a.f90:13:5: no case for line: select
 => a.f90:19:5: no case for blue: select
+--- strict: whole numbers that perhaps leave their range
+... strict
++++ a.f90
+module sums
+  implicit none
+contains
+  subroutine show(n, k, a)
+    integer, intent(in) :: n, k, a(:)
+    !$fo require(k >= -5 .and. k <= 100)
+    integer(1) :: small
+    integer :: i, total
+    print *, n + 1
+    print *, n - 1
+    print *, (n + 7)*2 + k
+    total = 0
+    do i = 1, size(a)
+      total = total + a(i)
+    end do
+    print *, total, n*k, n/2
+    read *, small
+    print *, small + 1_1
+    print *, small + 1
+    print *, 3*k - 1, k*k
+    do i = 1, n
+      if (i < n) print *, i + 1
+    end do
+    if (n > 0) print *, n - 1
+    if (n < 0) print *, -(n + 1)
+  end subroutine show
+end module sums
+=> a.f90:9:16: perhaps outside the range of this kind of integer
+=> a.f90:10:16: perhaps outside the range of this kind of integer
+=> a.f90:11:17: perhaps outside the range of this kind of integer
+=> a.f90:14:21: perhaps outside the range of this kind of integer
+=> a.f90:16:22: perhaps outside the range of this kind of integer
+=> a.f90:18:20: perhaps outside the range of this kind of integer
+=> a.f90:20:24: perhaps outside the range of this kind of integer
