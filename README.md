@@ -17,7 +17,8 @@ A pointer is reported that is used after its memory was given back with another 
 still see when the variable it points to ends with the procedure.
 Loops are reported that can change places and go through memory in steps, such as `a(i, j)` with `j` inside, modules and programs without `implicit none`, and
 arguments without `intent` of procedures in modules.
-With `--tests`, programs are reported that end without an error whatever happens.
+Programs in a folder `test` or `tests` are reported that end without an error whatever happens. Advice about generated files is left out.
+`fo lint` uses the same library and says the same.
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
 `atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
@@ -42,8 +43,8 @@ s.f90:13:7: error: above the upper bound in the last round of a loop: i
      |       ^
 ```
 
-The order of the files does not matter. `-I FOLDER` names folders of included files, `-D MACRO` macros for the preprocessor, `--language gnu` one of the
-[languages of FortFront](https://github.com/lazy-fortran/fortfront#readme). Names from a module that is in none of the files are not checked, and the output names the module.
+The order of the files does not matter. `-I FOLDER` names folders of included files, `-D MACRO` macros for the preprocessor, `--language 2018` one of the
+[languages of FortFront](https://github.com/lazy-fortran/fortfront#readme). Without it, what gfortran accepts is right. Names from a module that is in none of the files are not checked, and the output names the module.
 1,097 files with 427,000 lines take 1.8 s.
 
 A program calls `check_files` of the module `fortcheck`. The front end ends at the first mistake, so `check_files` starts the program itself again with the arguments that

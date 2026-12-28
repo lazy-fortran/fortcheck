@@ -20,7 +20,7 @@ module fortcheck_input
     character(len=3), parameter :: LEFT_OUT = '!# '     !! in front of lines whose text depends on macros
 
     type :: input_options_t
-        character(len=:), allocatable :: language       !! such as 2018 or gnu. 2023 if not given
+        character(len=:), allocatable :: language       !! such as 2018. If not given: gnu, what gfortran accepts too
         character(len=:), allocatable :: preprocessor   !! gfortran if not given
         type(string_list_t) :: folders                  !! of included files
         type(string_list_t) :: macros                   !! NAME or NAME=VALUE
@@ -66,7 +66,7 @@ contains
             call find_modules(source(i))
             call leave_out_twin(source(:i), files, twins)
         end do
-        language = '2023'
+        language = 'gnu'
         if (allocated(options%language)) language = options%language
         call whole%add('!$fo language('//language//')'//newline)
         do i = 1, merge(1, files%n, is_alone)
