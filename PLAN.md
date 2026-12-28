@@ -17,6 +17,7 @@
 0. [x] Files in the order of their modules, included files, preprocessor, all mistakes of the language in one run.
 1. [x] Values before use, allocation, pointers, optional arguments and indices, on the new tree. Reported is what is wrong each time it is reached. An index that is only
        wrong for some values, such as `t(n)` when `n` can be 0, belongs to step 4. The old analysis reported it always.
+       Components and pointers in them are followed across calls (`src/component_values.f90`), but not in procedures with `goto`, nor through extended types.
 2. [x] Ignored status (`src/ignored_status.f90`), unreachable code (`src/unreachable.f90`), aliasing of arguments and module variables from the effects of all
        procedures (`src/effects.f90`), also those of other modules.
 3. [x] Contracts: `require`, `ensure`, `invariant`, `assume`, `must_use` (`src/contract_terms.f90`). Reported is what is broken each time.

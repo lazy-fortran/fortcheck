@@ -3,6 +3,7 @@ module fortcheck_worker
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use aliasing, only: find_aliases
+    use component_values, only: find_component_mistakes
     use contracts, only: find_contracts
     use data_races, only: find_races
     use iterations, only: find_shared_elements
@@ -49,6 +50,7 @@ contains
         type(string_list_t) :: arguments
         type(status_t) :: status
         type(open_name), allocatable :: open_names(:)
+        integer, allocatable :: hidden_names(:)         !! in lines that only OpenMP reads
         integer, allocatable :: left_out_at(:)
         logical :: has_gaps
         integer :: gap(2), i, k, program_nodes, program_tokens
@@ -85,7 +87,8 @@ contains
         call find_contracts()
         if (.not. has_gaps) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
-            call find_value_mistakes(open_names%name)
+            hidden_names = open_names%name
+            call find_value_mistakes(hidden_names)
         end if
         call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', '!$f', LEFT_OUT], open_names)
         do i = 1, size(left_out_at)
@@ -96,6 +99,7 @@ contains
         call find_idle_programs(open_names)
         call open_regions()
         call find_effects()
+        if (.not. has_gaps) call find_component_mistakes(hidden_names)
         call find_aliases()
         call find_second_owners()
         call find_races(program_nodes)

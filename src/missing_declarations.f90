@@ -6,7 +6,7 @@ module missing_declarations
   use parallel_regions, only: is_in_tree
   use tree, only: node
   use rule_numbers, only: r_module, r_submodule, r_main_program
-  use symbols, only: symbol, symbols_used, scope, global_scope, s_variable, intent_none
+  use symbols, only: symbol, symbols_used, scope, global_scope, s_module, s_variable, intent_none
   implicit none
   private
   public :: find_missing_declarations
@@ -23,7 +23,19 @@ contains
       end select
     end do
     call check_arguments()
+    call check_global_names()
   end subroutine find_missing_declarations
+
+  subroutine check_global_names()                    ! gfortran only sees it if both are in one file
+    integer :: s, module
+    do module = 1, symbols_used
+      if (symbol(module)%kind /= s_module .or. symbol(module)%token == 0) cycle
+      do s = 1, symbols_used
+        if (body(s) == 0 .or. symbol(s)%scope /= global_scope .or. symbol(s)%name /= symbol(module)%name) cycle
+        if (symbol(s)%token > 0) call advise(symbol(s)%token, '[shared-name] a module has this name too, which the standard forbids')
+      end do
+    end do
+  end subroutine check_global_names
 
   subroutine check_unit(n)
     integer, intent(in) :: n

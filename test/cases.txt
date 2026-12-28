@@ -245,6 +245,7 @@ end module m
 => flow.f90:19:14: has no value here: z
 => flow.f90:20:14: has no value here: t
 => flow.f90:25:14: has no value here: p
+=> flow.f90:27:15: p%x has no value here
 => flow.f90:36:17: has no value here: s
 => flow.f90:42:20: the result of the function never gets a value: nothing
 => flow.f90:56:19: not allocated here: a
@@ -2647,3 +2648,254 @@ contains
   end subroutine s
 end module a
 => a.f90:8:9: has no value here: k
+--- a component that a called procedure reads, although the procedure that sets it was not called
++++ a.f90
+module a
+  implicit none
+  type :: signs
+    integer :: flux, index
+  end type signs
+  type :: equilibrium
+    type(signs) :: s
+    real :: x(3)
+    integer :: n
+  end type equilibrium
+contains
+  subroutine load(e)
+    type(equilibrium), intent(inout) :: e
+    e%n = 3
+    e%x = 1.0
+  end subroutine load
+  subroutine classify(e)
+    type(equilibrium), intent(inout) :: e
+    e%s = signs(1, 15)
+  end subroutine classify
+  subroutine standardise(e)
+    type(equilibrium), intent(inout) :: e
+    call turn(e)
+    e%s%index = 3
+  end subroutine standardise
+  subroutine turn(e)
+    type(equilibrium), intent(inout) :: e
+    if (e%s%flux == 1) e%x = -e%x
+  end subroutine turn
+end module a
+program p
+  use a
+  implicit none
+  type(equilibrium) :: one, two, three
+  integer :: i
+  call load(one)
+  call standardise(one)
+  call load(two)
+  call classify(two)
+  call standardise(two)
+  do i = 1, 2
+    if (i == 2) call standardise(three)
+    call load(three)
+    call classify(three)
+  end do
+  if (one%s%index + two%s%index + three%s%index /= 9) error stop 'index'
+end program p
+=> a.f90:37:20: the call reads one%s%flux, which has no value here: one
+--- what a procedure reads only sometimes, or only after it has given a value, is no need of it
++++ a.f90
+module a
+  implicit none
+  type :: t
+    integer :: n, m, k = 1
+    logical :: is_ready
+  end type t
+contains
+  subroutine use_some(x)
+    type(t), intent(inout) :: x
+    if (.not. x%is_ready) return
+    print *, x%n
+  end subroutine use_some
+  subroutine give_and_use(x)
+    type(t), intent(inout) :: x
+    x%n = x%k
+    if (x%n > 1 .and. x%m > 1) print *, x%n
+    if (x%n > 1) print *, x%m
+  end subroutine give_and_use
+end module a
+program p
+  use a
+  implicit none
+  type(t) :: x
+  x%is_ready = .false.
+  call use_some(x)
+  call give_and_use(x)
+  if (x%n /= 1) error stop 'n'
+end program p
+--- a component and a variable that an intent(out) argument leaves without a value
++++ a.f90
+module a
+  implicit none
+  type :: t
+    integer :: a, b
+  end type t
+contains
+  subroutine load(x, chosen, other)
+    type(t), intent(out) :: x
+    integer, intent(out) :: chosen, other
+    x%a = 1
+    other = 2
+  end subroutine load
+end module a
+program p
+  use a
+  implicit none
+  type(t) :: x
+  integer :: chosen, other
+  call load(x, chosen, other)
+  if (x%a /= 1 .or. other /= 2) error stop 'a'
+  if (x%b /= chosen) error stop 'b'
+end program p
+=> a.f90:21:8: x%b has no value here
+=> a.f90:21:14: has no value here: chosen
+--- values that come through an address, from C, from nested loops in a read statement or from an internal procedure
++++ a.f90
+module a
+  use, intrinsic :: iso_c_binding, only: c_int
+  implicit none
+  type :: pair
+    integer :: n
+    integer, pointer :: p
+  end type pair
+  interface
+    subroutine fill_in_c(x) bind(c)
+      import :: c_int
+      integer(c_int), intent(inout) :: x(*)
+    end subroutine fill_in_c
+  end interface
+contains
+  subroutine by_address(x)
+    integer, intent(out), target :: x(3)
+    integer, pointer :: p(:)
+    p => x
+    p = 1
+  end subroutine by_address
+  subroutine by_kept_address(x)
+    integer, intent(in), target :: x(3)
+    print *, size(x)
+  end subroutine by_kept_address
+  subroutine by_type(x)
+    class(*), intent(inout) :: x
+    select type (x)
+    type is (pair)
+      if (associated(x%p)) print *, x%n
+    end select
+  end subroutine by_type
+  subroutine by_c(x)
+    integer(c_int), intent(inout) :: x(3)
+    call fill_in_c(x)
+  end subroutine by_c
+  subroutine by_read(x)
+    integer, intent(out) :: x(2, 2)
+    integer :: i, j
+    read (*, *) ((x(i, j), i = 1, 2), j = 1, 2)
+  end subroutine by_read
+end module a
+program p
+  use a
+  implicit none
+  integer :: x(3), y(3), z(2, 2), k(3)
+  type :: t
+    integer :: a, b
+  end type t
+  type(t) :: h
+  call by_address(x)
+  call by_c(y)
+  call by_read(z)
+  call by_kept_address(k)
+  if (k(1) /= 0) error stop 'k'
+  h%a = 1
+  call inside()
+  if (sum(x) + sum(y) + sum(z) + h%a + h%b /= 0) error stop 'sum'
+contains
+  subroutine inside()
+    h%b = 1
+  end subroutine inside
+end program p
+--- the state of a pointer that nothing has given one
++++ a.f90
+module a
+  implicit none
+  type :: list
+    integer :: n = 0
+    type(list), pointer :: next
+  end type list
+  type :: good_list
+    type(good_list), pointer :: next => null()
+  end type good_list
+contains
+  subroutine add(l)
+    type(list), intent(inout) :: l
+    if (associated(l%next)) l%n = l%n + 1
+  end subroutine add
+end module a
+program p
+  use a
+  implicit none
+  type(list) :: l, m
+  type(good_list) :: g
+  integer, pointer :: q, r
+  call add(l)
+  nullify (m%next, r)
+  call add(m)
+  if (associated(q) .or. associated(r) .or. associated(g%next)) error stop 'associated'
+end program p
+=> a.f90:22:12: the call asks for the state of the pointer l%next, which is neither associated nor null here: l
+=> a.f90:25:18: the pointer q is neither associated nor null here: q
+--- a group that is written before all of its variables have values
++++ a.f90
+program p
+  implicit none
+  integer :: i, k, m
+  namelist /n/ i, k
+  namelist /settings/ m
+  i = 1
+  write (*, nml=n)
+  read (*, nml=settings)
+  write (*, nml=settings)
+  if (i /= 1) error stop 'i'
+end program p
+=> a.f90:7:3: the group is written with k, which has no value here: write
+--- variables of a module that get a value nowhere
++++ a.f90
+module a
+  implicit none
+  private
+  public :: f, factor, offset
+  real :: scale, set
+  real :: factor, offset
+  real :: fixed = 1.0
+contains
+  function f(x) result(y)
+    real, intent(in) :: x
+    real :: y
+    set = 1.0
+    y = scale*x*set*factor + offset*fixed
+  end function f
+end module a
+program p
+  use a, only: f, offset
+  implicit none
+  offset = 1.0
+  if (f(1.0) > 0) error stop 'f'
+end program p
+=> a.f90:5:11: scale is read, but no statement gives it a value: scale
+=> a.f90:6:11: factor is read, but no statement gives it a value: factor
+--- a procedure with the name of a module
+... tests
++++ a.f90
+module work
+  implicit none
+end module work
++++ b.f90
+subroutine work()
+end subroutine work
+subroutine play()
+end subroutine play
+=> b.f90:1:12: a module has this name too, which the standard forbids: work
