@@ -5,7 +5,7 @@ module data_races
   use messages, only: advise
   use tree, only: node, nodes, e_name, e_call
   use rule_numbers, only: r_assignment_stmt, r_pointer_assignment_stmt, r_input_item, r_allocation, r_allocate_object
-  use symbols, only: symbol, s_unknown, s_binding
+  use symbols, only: symbol, s_unknown
   use references, only: interface_of
   use effects, only: effect_record, effect, first_effect, variable_of, body, base_of, list_arguments, argument_limit, races, changes, &
                      is_outside
@@ -93,7 +93,7 @@ contains
     integer :: actual(argument_limit), dummy(argument_limit), count, procedure, e, i, s, root, last, others
     character(len=:), allocatable :: name
     if (node(n)%symbol == 0) return
-    if (symbol(node(n)%symbol)%kind == s_unknown .or. symbol(node(n)%symbol)%kind == s_binding) return
+    if (symbol(node(n)%symbol)%kind == s_unknown) return
     procedure = interface_of(node(n)%symbol)
     if (procedure == 0) return
     if (body(procedure) == 0 .or. is_protected(node(n)%token)) return
