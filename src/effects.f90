@@ -13,8 +13,11 @@ module effects
   use rule_numbers, only: r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
                           r_execution_part, r_do_construct, r_forall_construct, r_assignment_stmt, r_pointer_assignment_stmt, r_nullify_stmt, r_allocate_stmt, &
                           r_allocation, r_alloc_opt, r_deallocate_stmt, r_allocate_object, r_loop_control, r_input_item, r_read_stmt, &
-                          r_write_stmt, r_inquire_stmt, r_io_unit
-  use symbols, only: symbol, symbols_used, scope, entry, types, s_variable, s_unknown, b_character, b_derived, intent_in, &
+                          r_write_stmt, r_inquire_stmt, r_io_unit, r_association, r_selector, r_open_stmt, r_close_stmt, &
+                          r_backspace_stmt, r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, r_sync_all_stmt, &
+                          r_sync_images_stmt, r_sync_memory_stmt, r_sync_team_stmt, r_lock_stmt, r_unlock_stmt, &
+                          r_event_post_stmt, r_event_wait_stmt, r_critical_stmt
+  use symbols, only: symbol, symbols_used, scope, entry, types, s_variable, s_unknown, s_generic, s_binding, b_character, b_derived, intent_in, &
                      intent_out
   use intrinsics, only: intrinsic, c_inquiry, x_nothing, i_move_alloc
   use references, only: interface_of, dummy_number
@@ -23,12 +26,13 @@ module effects
   use parallel_regions, only: is_written_by_all, is_common_place, is_reached_by_all, is_protected, is_kept, region_at
   implicit none
   private
-  public :: find_effects, begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, body, list_arguments, &
-            base_of, is_outside, argument_limit, races, effect, first_effect
+  public :: find_effects, begins_with, effect_record, effect_on, path_with, path_of, variable_of, moved_path, reads, changes, moves, fills, body, list_arguments, &
+            base_of, is_outside, argument_limit, races, effect, first_effect, is_certain_call, parent_of, last_of, owner_of
 
   integer, parameter :: reads = 1, changes = 2
   integer, parameter :: moves = 4                    ! gives it other memory
   integer, parameter :: races = 8                    ! changes it in all threads that run the procedure, and nothing protects it
+  integer, parameter :: fills = 16                   ! perhaps gives it a value, directly or in something whose text is not there
   integer, parameter :: argument_limit = 200
 
   type :: path_record
@@ -47,6 +51,7 @@ module effects
     integer :: time                                  ! of its last change
     integer :: last                                  ! token of the last use
     integer :: change, move                          ! first token behind which there is another value or other memory
+    integer :: fill                                  ! first token behind which it perhaps has a value
   end type effect_record
   type(effect_record), allocatable :: effect(:)
   integer :: effects_used
@@ -171,6 +176,18 @@ contains
     s = path(i)%symbol
   end function variable_of
 
+  function parent_of(p) result(parent)               ! without the last component, 0: a variable
+    integer, intent(in) :: p
+    integer :: parent
+    parent = path(p)%parent
+  end function parent_of
+
+  function last_of(p) result(s)                      ! symbol of the last component or of the variable
+    integer, intent(in) :: p
+    integer :: s
+    s = path(p)%symbol
+  end function last_of
+
   function begins_with(p, start) result(answer)
     integer, intent(in) :: p, start
     logical :: answer
@@ -196,27 +213,28 @@ contains
     integer, intent(in) :: procedure, wanted
     type(effect_record) :: all
     integer :: e, bits
-    all = effect_record(wanted, 0, 0, 0, 0, huge(0), huge(0))
+    all = effect_record(wanted, 0, 0, 0, 0, huge(0), huge(0), huge(0))
     e = first_effect(procedure)
     do while (e > 0)
       bits = 0
       if (begins_with(wanted, effect(e)%path)) then
         bits = effect(e)%bits
       else if (begins_with(effect(e)%path, wanted)) then
-        bits = iand(effect(e)%bits, reads + changes + races)
+        bits = iand(effect(e)%bits, reads + changes + races + fills)
       end if
-      if (bits > 0) call add_bits(all, bits, effect(e)%last, effect(e)%change, effect(e)%move)
+      if (bits > 0) call add_bits(all, bits, effect(e)%last, effect(e)%change, effect(e)%move, effect(e)%fill)
       e = effect(e)%next
     end do
   end function effect_on
 
-  subroutine add_bits(record, bits, last, change, move)
+  subroutine add_bits(record, bits, last, change, move, fill)
     type(effect_record), intent(inout) :: record
-    integer, intent(in) :: bits, last, change, move
+    integer, intent(in) :: bits, last, change, move, fill
     record%bits = ior(record%bits, bits)
     record%last = max(record%last, last)
     if (iand(bits, changes) > 0) record%change = min(record%change, change)
     if (iand(bits, moves) > 0) record%move = min(record%move, move)
+    if (iand(bits, fills) > 0) record%fill = min(record%fill, fill)
   end subroutine add_bits
 
   function key_of(a, b) result(key)
@@ -233,18 +251,18 @@ contains
     integer :: new_bits, old_bits
     new_bits = bits
     if (p == 0) return
-    if (path(p)%depth == depth_limit) new_bits = iand(bits, reads + changes + races)
+    if (path(p)%depth == depth_limit) new_bits = iand(bits, reads + changes + races + fills)
     if (new_bits == 0) return
     if (.not. known%get(key_of(procedure, p), place)) then
       if (effects_used == size(effect)) effect = [effect, effect]
       effects_used = effects_used + 1
       place = effects_used
-      effect(place) = effect_record(p, 0, first_effect(procedure), 0, 0, huge(0), huge(0))
+      effect(place) = effect_record(p, 0, first_effect(procedure), 0, 0, huge(0), huge(0), huge(0))
       first_effect(procedure) = effects_used
       call known%set(key_of(procedure, p), place)
     end if
     old_bits = effect(place)%bits
-    call add_bits(effect(place), new_bits, last, change, move)
+    call add_bits(effect(place), new_bits, last, change, move, change)
     if (effect(place)%bits == old_bits) return
     time = time + 1
     effect(place)%time = time
@@ -260,6 +278,8 @@ contains
     do i = 1, symbol(s)%arguments
       call find_dummy(s, i, dummy)
       if (dummy == 0) cycle
+      if (symbol(dummy)%is_target) &                 ! also through its address, which libraries of C keep in spite of intent(in)
+        call add_effect(s, path_with(0, dummy), fills, 0, 0, 0, is_changed)
       if (symbol(dummy)%intent /= intent_out) cycle
       if (symbol(dummy)%is_allocatable .or. base_type(symbol(dummy)%type) == b_derived) &
         call add_effect(s, path_with(0, dummy), changes + moves, 0, 0, 0, is_changed)
@@ -312,7 +332,12 @@ contains
     case (r_pointer_assignment_stmt)
       call give(child, unit)
       call visit_indices(node(child)%next, unit)
-    case (r_nullify_stmt, r_deallocate_stmt, r_allocate_stmt)
+    case (r_nullify_stmt)
+      do while (child > 0)                           ! the expression stands below each name
+        call give(node(child)%child, unit)
+        child = node(child)%next
+      end do
+    case (r_deallocate_stmt, r_allocate_stmt)
       do while (child > 0)
         call visit_object(child, unit)
         child = node(child)%next
@@ -328,6 +353,13 @@ contains
         call visit(child, unit)
         child = node(child)%next
       end do
+    case (r_association)
+      call fill(child, unit)
+    case (r_selector, r_open_stmt, r_close_stmt, r_backspace_stmt, r_endfile_stmt, r_rewind_stmt, r_flush_stmt, r_wait_stmt, &
+          r_sync_all_stmt, r_sync_images_stmt, r_sync_memory_stmt, r_sync_team_stmt, r_lock_stmt, r_unlock_stmt, &
+          r_event_post_stmt, r_event_wait_stmt, r_critical_stmt)             ! status and other results
+      call visit_parts(n, unit)
+      call fill(n, unit)
     case (r_input_item)
       call give_item(child, unit)
     case (r_read_stmt, r_write_stmt, r_inquire_stmt)
@@ -399,6 +431,7 @@ contains
     if (iand(bits, changes) > 0 .and. base_of(n) > 0) then
       if (is_written_by_all(n, base_of(n))) kept_bits = bits + races
     end if
+    if (iand(bits, changes) > 0) kept_bits = ior(kept_bits, fills)
     call add_effect(unit, path_of(n), kept_bits, node(n)%token, change, change, is_changed)
   end subroutine add_use
 
@@ -407,6 +440,20 @@ contains
     call visit_indices(n, unit)
     call add_use(n, unit, changes)
   end subroutine give
+
+  recursive subroutine fill(n, unit)                 ! all variables in it
+    integer, intent(in) :: n, unit
+    integer :: child
+    if (base_of(n) > 0) then
+      call add_use(n, unit, fills)
+      return
+    end if
+    child = node(n)%child
+    do while (child > 0)
+      call fill(child, unit)
+      child = node(child)%next
+    end do
+  end subroutine fill
 
   subroutine move(n, unit)                           ! the whole gets a value or memory
     integer, intent(in) :: n, unit
@@ -428,6 +475,8 @@ contains
     do while (child > 0)
       if (base_of(child) > 0) then
         call give(child, unit)                       ! also the index of the loop
+      else if (node(child)%kind == e_implied_do) then
+        call give_item(child, unit)
       else
         call visit(child, unit)
       end if
@@ -454,7 +503,8 @@ contains
       if (node(n)%kind /= r_alloc_opt .or. object == 0) then
         if (node(n)%kind >= e_name) call give(n, unit)
       else if (base_of(object) > 0) then
-        call visit(object, unit)                     ! source= or stat=. That stat= changes it is not needed
+        call visit(object, unit)                     ! source= or stat=
+        call fill(object, unit)
       end if
     end select
   end subroutine visit_object
@@ -507,6 +557,7 @@ contains
     do while (argument > 0)
       if (intrinsic(i)%result == x_nothing) then     ! which argument gets a value is not looked up
         call visit_indices(value_of(argument), unit)
+        call fill(value_of(argument), unit)
       else
         call visit(argument, unit)
       end if
@@ -589,12 +640,27 @@ contains
     procedure = interface_of(node(n)%symbol)
   end function procedure_of
 
+  function is_certain_call(n) result(answer)         ! the text of the procedure is there, and it is no other one while the program runs
+    integer, intent(in) :: n
+    logical :: answer
+    integer :: s
+    s = node(n)%symbol
+    answer = .false.
+    if (procedure_of(n) == 0) return
+    answer = body(procedure_of(n)) > 0 .and. symbol(procedure_of(n))%arguments >= 0
+    if (.not. answer) return
+    answer = s == procedure_of(n) .or. symbol(s)%kind == s_generic .or. symbol(s)%kind == s_binding
+    if (.not. answer .or. node(node(n)%child)%kind /= e_member) return
+    answer = .not. types(node(node(node(n)%child)%child)%type)%is_class
+  end function is_certain_call
+
   recursive subroutine visit_call(n, unit)
     integer, intent(in) :: n, unit
     integer :: argument, head, procedure
     head = node(n)%child
     if (node(head)%kind == e_member) then
       call visit_indices(node(head)%child, unit)
+      if (.not. is_certain_call(n)) call fill(node(head)%child, unit)
     else if (node(head)%kind /= e_name) then         ! the first part of a .plus. b
       call visit_indices(head, unit)
     end if
@@ -602,6 +668,7 @@ contains
     do while (argument > 0)
       if (value_of(argument) > 0) then
         if (node(argument)%kind /= e_alternate) call visit_indices(value_of(argument), unit)
+        if (.not. is_certain_call(n)) call fill(value_of(argument), unit)
       end if
       argument = node(argument)%next
     end do
@@ -646,6 +713,7 @@ contains
         call add_effect(unit, p, reads, node(n)%token, change, move, is_changed)
       else if (body(procedure) == 0) then
         if (symbol(dummy(i))%intent == intent_in) call add_effect(unit, p, reads, node(n)%token, change, move, is_changed)
+        if (symbol(dummy(i))%intent /= intent_in) call add_effect(unit, p, fills, node(n)%token, change, move, is_changed)
         if (symbol(dummy(i))%intent == intent_out) call add_effect(unit, p, changes, node(n)%token, change, move, is_changed)
       else if (symbol(dummy(i))%is_value) then
         call add_effect(unit, p, reads, node(n)%token, change, move, is_changed)

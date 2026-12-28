@@ -9,6 +9,9 @@ bounds each time they are reached, or in the first or last round of a loop. Impo
 `i <= n .and. a(i) > 0`, because Fortran may read `a(i)` first.
 Also reported is a variable that a call passes twice, or that the procedure uses directly too, if the procedure changes it: `call push(stack(1))` passes an element, and
 `push` moves `stack` to larger memory before it reads the element.
+A component without a value is found across calls: `call standardise(a)` is reported if `standardise` reads `a%sign` in every call and nothing before has set it, for
+example because `classify` has to run first. So are variables that an `intent(out)` argument leaves without a value, pointers whose state is asked for before they have
+one, groups of `namelist` that are written with a variable without a value, variables of modules that are read and set nowhere, and an external procedure with the name of a module.
 A status that nobody looks at is reported too: the variable of `stat=` or `iostat=`, or an argument such as `ierr` or `status`, if nothing reads it before it is lost
 or another status takes its place. A variable whose name begins with `ignored` says that this is meant. Statements behind a `return`, a `stop` or an endless loop are
 reported as unreachable.

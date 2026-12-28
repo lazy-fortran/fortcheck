@@ -45,7 +45,7 @@ module value_flow
                         learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds
   implicit none
   private
-  public :: find_value_mistakes
+  public :: find_value_mistakes, is_inquiry
 
   ! What is possible for a variable. Without one of the two marks for unknown the possibilities are complete
   integer, parameter :: no_value = 1, has_value = 2, value_unknown = 4
@@ -1825,7 +1825,7 @@ contains
       if (needs_value(dummy)) call check_value(root, k)
       return
     end if
-    if (symbol(dummy)%intent == intent_in .or. symbol(dummy)%is_value) return
+    if ((symbol(dummy)%intent == intent_in .and. .not. symbol(dummy)%is_target) .or. symbol(dummy)%is_value) return
     if (is_free .and. (symbol(dummy)%is_allocatable .or. symbol(dummy)%is_pointer)) then
       call forget(k)
     else
