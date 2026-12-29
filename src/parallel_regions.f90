@@ -10,13 +10,14 @@ module parallel_regions
   use rule_numbers, only: r_do_construct, r_loop_control, r_if_construct, r_if_then_stmt, r_else_if_stmt, r_if_stmt, r_case_construct, &
                           r_select_type_construct, r_select_rank_construct, r_where_construct, r_where_stmt, &
                           r_main_program, r_function_subprogram, r_subroutine_subprogram, r_separate_module_subprogram, &
-                          r_cycle_stmt, r_exit_stmt, r_return_stmt, r_goto_stmt
+                          r_cycle_stmt, r_exit_stmt, r_return_stmt, r_goto_stmt, r_stop_stmt, r_error_stop_stmt
   use symbols, only: symbol, symbols_used, scope, s_variable, s_constant, s_module
   use tree, only: child_of_kind
   implicit none
   private
   public :: open_regions, region_at, is_in_tree, is_protected, is_private, is_written_by_all, is_common_place, &
             is_reached_by_all, is_kept, mark_changed, variable_of_loop, is_divided_loop, loop_inside
+  public :: section_record, critical_section, critical_sections, section_at, is_certain_in, is_apart, unit_at
 
   integer, parameter :: w_parallel = 1, w_loop = 2, w_shield = 4, w_target = 8, w_end = 16
 
@@ -26,6 +27,12 @@ module parallel_regions
     integer :: first, last                           ! tokens
   end type extent_record
   type(extent_record), allocatable :: extent(:)
+
+  type :: section_record                             ! a critical one
+    integer :: first, last                           ! tokens
+    character(len=:), allocatable :: name
+  end type section_record
+  type(section_record), allocatable :: critical_section(:)
 
   integer :: regions                                 ! parallel ones
   integer, allocatable :: region_first(:), region_last(:)
@@ -44,7 +51,7 @@ contains
   subroutine open_regions()
     integer :: n, d
     call find_directives()
-    allocate (extent(0), region_first(0), region_last(0))
+    allocate (extent(0), region_first(0), region_last(0), critical_section(0))
     allocate (parent(nodes), loop_at(size(token)), end_from(size(token)), unit_of(size(token)), is_divided(nodes), loop_before(nodes))
     allocate (is_of_thread(symbols_used), changed_in(symbols_used), loop_with(symbols_used))
     parent = 0
@@ -173,6 +180,7 @@ contains
     integer, intent(in) :: d
     character(len=:), allocatable :: name
     integer :: bits, first, last, loop, k, levels
+    type(section_record) :: section
     call read_name(d, bits, name)
     if (bits == 0 .or. iand(bits, w_end) > 0) return
     first = directive(d)%behind
@@ -191,11 +199,26 @@ contains
       if (last == 0) last = end_of_statement(first)
     end if
     extent = [extent, extent_record(d, bits, first, last)]
+    if (name == ' critical') then
+      section%first = first
+      section%last = last
+      section%name = critical_name(d)
+      critical_section = [critical_section, section]
+    end if
     if (iand(bits, w_parallel) == 0 .or. iand(bits, w_target) > 0) return
     regions = regions + 1
     region_first = [region_first, first]
     region_last = [region_last, last]
   end subroutine add_extent
+
+  function critical_name(d) result(name)             ! critical (name)
+    integer, intent(in) :: d
+    character(len=:), allocatable :: name
+    name = ''
+    if (directive(d)%last < directive(d)%first + 2) return
+    if (token(directive(d)%first + 1)%length /= 1 .or. token(directive(d)%first + 2)%kind /= k_name) return
+    if (source_text%c(token(directive(d)%first + 1)%place) == '(') name = word(directive(d)%first + 2)
+  end function critical_name
 
   subroutine find_end(d, name, last)                 ! 0: none
     integer, intent(in) :: d
@@ -301,6 +324,77 @@ contains
       first = last + 2
     end do
   end function lock_word
+
+  ! ------ Critical sections
+
+  function critical_sections() result(count)
+    integer :: count
+    count = size(critical_section)
+  end function critical_sections
+
+  function section_at(t) result(section)             ! 0: none
+    integer, intent(in) :: t
+    integer :: section, i
+    section = 0
+    do i = 1, size(critical_section)
+      if (critical_section(i)%first <= t .and. t <= critical_section(i)%last) section = i
+    end do
+  end function section_at
+
+  function unit_at(t) result(unit)                   ! the first token of the procedure around t
+    integer, intent(in) :: t
+    integer :: unit
+    unit = unit_of(t)
+  end function unit_at
+
+  function is_certain_in(n, section) result(answer)  ! no condition in the section decides whether n is reached
+    integer, intent(in) :: n, section
+    logical :: answer
+    integer :: outer
+    answer = .true.
+    outer = parent(n)
+    do while (outer > 0 .and. answer)
+      if (node(outer)%token < critical_section(section)%first) return
+      answer = .not. is_choice(outer) .and. node(outer)%kind /= r_do_construct
+      outer = parent(outer)
+    end do
+  end function is_certain_in
+
+  function is_choice(n) result(answer)
+    integer, intent(in) :: n
+    logical :: answer
+    select case (node(n)%kind)
+    case (r_if_stmt, r_if_construct, r_case_construct, r_select_type_construct, r_select_rank_construct, r_where_construct, r_where_stmt)
+      answer = .true.
+    case default
+      answer = .false.
+    end select
+  end function is_choice
+
+  function is_apart(a, b) result(answer)             ! b perhaps does not follow a: another branch, a jump or a barrier between them
+    integer, intent(in) :: a, b
+    logical :: answer
+    integer :: outer, n, d
+    answer = .false.
+    outer = parent(a)
+    do while (outer > 0)
+      if (node(outer)%token <= node(b)%token .and. node(b)%token < node(outer)%behind) exit
+      outer = parent(outer)
+    end do
+    if (outer > 0) answer = is_choice(outer)
+    do n = 1, size(parent)
+      if (answer) return
+      if (node(n)%token <= node(a)%token .or. node(n)%token >= node(b)%token .or. parent(n) == 0) cycle
+      select case (node(n)%kind)
+      case (r_cycle_stmt, r_exit_stmt, r_return_stmt, r_goto_stmt, r_stop_stmt, r_error_stop_stmt)
+        answer = .true.
+      end select
+    end do
+    do d = 1, directive_count
+      if (directive(d)%behind <= node(a)%token .or. directive(d)%behind > node(b)%token) cycle
+      if (word(directive(d)%first) == 'barrier') answer = .true.
+    end do
+  end function is_apart
 
   ! ------ Questions about a place
 

@@ -18,6 +18,8 @@ reported as unreachable.
 An integer beyond the range of its kind is reported if it is so each time, or in the first or last round of a loop. 64-bit integers are not checked.
 A pointer is reported that is used after its memory was given back with another pointer, with the variable itself or at the end of a `block`, and one that a caller can
 still see when the variable it points to ends with the procedure.
+Memory leaks are reported: a pointer of a procedure is the only way to memory from `allocate`, and it ends or gets other memory before a `deallocate`. A pointer that
+the program passes on, such as `head => new`, is left out, and so are pointers in components.
 Loops are reported that can change places and go through memory in steps, such as `a(i, j)` with `j` inside, modules and programs without `implicit none`, and
 arguments without `intent` of procedures in modules.
 Programs in a folder `test` or `tests` are reported that end without an error whatever happens. Advice about generated files is left out.
@@ -25,7 +27,8 @@ Programs in a folder `test` or `tests` are reported that end without an error wh
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
 `atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
-the loop variable or on the variable itself, such as `if (i == 1)`, is not reported. In these loops
+the loop variable or on the variable itself, such as `if (i == 1)`, is not reported. A variable is reported that a thread sets
+in one `critical` section and reads back in a later one of the same name, because another thread can set it in between. In these loops
 and in `do concurrent`, an element is reported that one iteration writes and another one uses, such as `a(i) = a(i - 1)`. Fixed form and `target` are open.
 
 ```
