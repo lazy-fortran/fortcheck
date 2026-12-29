@@ -43,6 +43,7 @@ module value_flow
   use index_flow, only: find_bounds, is_aliased, find_constant, conditions, rounds, open_forms_of, is_counted, start_forms, forget_forms, &
                         form_of, keep_form, copy_forms, set_allocated, set_target, check_indices, is_impossible, learn, check_overflow, check_range, &
                         learn_case, open_round, start_round, has_certain_round, has_no_round, close_round, variable_at, leave_rounds
+  use leaks, only: is_alone, is_given_back, taken_at
   implicit none
   private
   public :: find_value_mistakes, is_inquiry
@@ -64,6 +65,7 @@ module value_flow
   logical :: is_shared(variable_limit)               ! with procedures in this one
   logical :: is_named(variable_limit)                ! in namelist, common, equivalence and so on, which also give it values
   integer :: association(variable_limit)             ! token of the last p => a
+  logical :: is_reported(variable_limit)             ! that its memory is lost
   logical :: is_followed                             ! nothing jumps in this procedure
   integer :: depth                                   ! of a statement in constructs
   logical :: has_subroutine_call                     ! that perhaps does not return
@@ -219,6 +221,7 @@ contains
     do k = 1, count
       is_pointer(k) = symbol(variable(k))%is_pointer
       association(k) = 0
+      is_reported(k) = .false.
     end do
     call count_pointers(is_pointer)
   end subroutine find_pointers
@@ -597,6 +600,7 @@ contains
     integer, intent(in) :: t
     call check_promises(t)
     call check_targets()
+    call check_leaks()
     can_be_left = .true.
     call leave_rounds(0)
     if (result > 0) result_state = ior(result_state, state(result))
@@ -615,6 +619,39 @@ contains
       association(k) = 0
     end do
   end subroutine check_targets
+
+  subroutine check_leaks()                           ! the memory stays when the only pointer to it ends
+    integer :: i, k, s, place
+    if (is_dead() .or. silent > 0 .or. symbol(owner)%kind == s_program) return
+    do i = 1, pointers
+      k = pointer_at(i)
+      s = variable(k)
+      if (.not. is_only_way(k) .or. symbol(s)%scope /= symbol(owner)%inner .or. is_reported(k)) cycle
+      place = iand(state(k), place_bits)
+      if (place == is_there .or. (place == is_there + is_absent .and. .not. is_given_back(s))) then
+        call advise(taken_at(s), '[leak] the pointer ends with the procedure, its memory does not')
+        is_reported(k) = .true.
+      end if
+    end do
+  end subroutine check_leaks
+
+  subroutine check_lost(n)                           ! the pointer n gets other memory or none
+    integer, intent(in) :: n
+    integer :: k
+    if (root_of(n) /= n .or. is_dead() .or. silent > 0) return
+    k = number(node(n)%symbol)
+    if (.not. is_only_way(k)) return
+    if (iand(state(k), place_bits) == is_there) call advise(node(n)%token, '[leak] nothing points to the memory from before any more')
+  end subroutine check_lost
+
+  function is_only_way(k) result(answer)             ! to the memory that it has, if any
+    integer, intent(in) :: k
+    logical :: answer
+    integer :: s
+    s = variable(k)
+    answer = k <= own_count .and. k /= result .and. .not. is_shared(k) .and. .not. is_named(k)
+    if (answer) answer = is_alone(s) .and. symbol(s)%argument == 0 .and. .not. is_kept(s) .and. .not. symbol(s)%is_saved
+  end function is_only_way
 
   function ends_with_procedure(k) result(answer)     ! the memory of k
     integer, intent(in) :: k
@@ -1949,6 +1986,7 @@ contains
       call follow_pointer(child, node(child)%next)
     case (r_nullify_stmt)
       do while (child > 0)
+        call check_lost(node(child)%child)
         call place_object(node(child)%child, is_absent, value_unknown)
         child = node(child)%next
       end do
@@ -2055,6 +2093,7 @@ contains
       call set_value(number(node(root)%symbol), value_unknown)
     end if
     call check_indices(b)
+    if (bits == is_absent) call check_lost(pointer)
     call place_object(pointer, bits, value_unknown)
     if (root_of(pointer) == pointer) then
       root = number(node(pointer)%symbol)
@@ -2178,6 +2217,7 @@ contains
       if (symbol(node(n)%symbol)%is_allocatable .and. iand(state(k), place_bits) == is_there .and. silent == 0 .and. &
           .not. has_status) call note(node(n)%token, 'allocated already')
     end if
+    if (.not. has_status) call check_lost(n)
     if (has_status) then
       call place_object(n, is_absent + is_there, bits)
     else

@@ -2,6 +2,8 @@ module fortcheck_worker
     !! One run of the front end. It ends the program at the first mistake, so it
     !! runs in a process of its own that `check_files` starts again and again.
     use, intrinsic :: iso_fortran_env, only: error_unit
+    use leaks, only: find_lonely_pointers
+    use split_sections, only: find_split_sections
     use aliasing, only: find_aliases
     use component_values, only: find_component_mistakes
     use contracts, only: find_contracts
@@ -88,6 +90,7 @@ contains
         if (.not. has_gaps) then
             call find_open_names([character(len=3) :: '!$ ', '!$&'], open_names)
             hidden_names = open_names%name
+            call find_lonely_pointers()
             call find_value_mistakes(hidden_names)
         end if
         call find_open_names([character(len=3) :: '!$ ', '!$&', '!$o', '!$a', '!$f', LEFT_OUT], open_names)
@@ -103,6 +106,7 @@ contains
         call find_aliases()
         call find_second_owners()
         call find_races(program_nodes)
+        call find_split_sections()
         call find_shared_elements(program_nodes)
         call find_ignored_status(open_names)
         call find_unreachable(input)
