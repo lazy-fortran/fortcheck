@@ -41,6 +41,12 @@ module fortcheck
         type(message_t) :: message
     end type mistake_t
 
+    type :: open_source_t                               !! the file of the last message, for the next one
+        character(len=:), allocatable :: file, text
+        integer :: line = 1, first = 1                  !! a line and where it begins
+        logical :: is_there = .false.
+    end type open_source_t
+
     character(len=1), parameter :: newline = achar(10)
     integer, parameter :: misplaced_limit = 10          !! statements after which nothing fits any more
 
@@ -57,7 +63,8 @@ contains
         type(status_t), intent(out) :: status
         type(message_t), allocatable :: more(:)
         type(string_list_t) :: twins, order, absent, ignored, others
-        logical :: is_part_complete
+        logical :: is_part_complete, is_text_generated
+        logical, allocatable :: is_wanted(:)
         integer :: i, k
 
         call check_program(files, options, .false., messages, missing, unread, twins, is_complete, status)
@@ -75,7 +82,19 @@ contains
             end do
         end do
         call sort_messages(files, messages)
-        messages = pack(messages, [(.not. (is_left_out(messages(i), options) .or. is_said(messages, i)), i=1, size(messages))])
+        allocate (is_wanted(size(messages)))
+        is_text_generated = .false.
+        do i = 1, size(messages)
+            if (i == 1) then
+                is_text_generated = is_generated(messages(i)%file, options%input)
+            else if (messages(i)%file /= messages(i - 1)%file) then
+                is_text_generated = is_generated(messages(i)%file, options%input)
+            end if
+            is_wanted(i) = .not. (messages(i)%is_advice .and. is_text_generated) .and. &
+                           .not. is_left_out(messages(i), options) .and. &
+                           .not. is_said(messages, i)
+        end do
+        messages = pack(messages, is_wanted)
     end subroutine check_files
 
     pure logical function is_said(messages, i)
@@ -94,8 +113,8 @@ contains
     end function is_said
 
     logical function is_left_out(message, options)
-        !! Advice about generated files, whose text nobody changes, and what does not matter in tests: they compare
-        !! what comes out, and their arrays are small. Only a test has to be able to fail, a benchmark just measures.
+        !! What does not matter in tests: they compare what comes out, and their arrays are small. Only a test has to
+        !! be able to fail, a benchmark just measures.
         type(message_t), intent(in) :: message
         type(check_options_t), intent(in) :: options
         logical :: is_test
@@ -109,7 +128,6 @@ contains
         case ('cannot-fail')
             is_left_out = .not. is_test .or. index(message%reason, ': bench_') > 0
         end select
-        if (.not. is_left_out) is_left_out = is_generated(message%file, options%input)
     end function is_left_out
 
     logical function is_generated(file, options)
@@ -324,7 +342,9 @@ contains
         type(job_t) :: job
         type(program_result_t) :: result
         character(len=:), allocatable :: error
-        integer :: i, state
+        type(open_source_t) :: source
+        type(message_t), allocatable :: larger(:)
+        integer :: i, state, first, known, mistakes
 
         job%program = options%program
         job%arguments = options%arguments
@@ -340,37 +360,52 @@ contains
         call program_run(job, result, status, error=error)
         is_right = status%ok() .and. result%exit_code == 0
         if (.not. status%ok()) return
-        do while (len(error) > 0 .or. .not. is_right)
-            call take_mistake(error, options%input, mistake, state)
-            if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error)
-            if (state /= 0 .or. .not. is_right) return
+        first = 1
+        known = size(messages)
+        mistakes = count(.not. messages%is_advice)
+        do while (first <= len(error) .or. .not. is_right)
+            call take_mistake(error, first, options%input, source, mistake, state)
+            if (state /= 0) status = status_fail(STD_ERR_FORMAT, 'the front end failed: '//error(min(first, len(error) + 1):))
+            if (state /= 0 .or. .not. is_right) exit
             mistake%message%is_advice = mistake%kind == 'u'
-            if (mistake%message%is_advice .or. count(.not. messages%is_advice) < options%limit) &
-                messages = [messages, mistake%message]
+            if (.not. mistake%message%is_advice) mistakes = mistakes + 1
+            if (.not. mistake%message%is_advice .and. mistakes > options%limit) cycle
+            if (known == size(messages)) then
+                allocate (larger(2*known + 100))
+                larger(:known) = messages
+                call move_alloc(larger, messages)
+            end if
+            known = known + 1
+            messages(known) = mistake%message
         end do
+        if (known < size(messages)) messages = messages(:known)
     end subroutine run_front_end
 
-    subroutine take_mistake(text, options, mistake, state)
-        !! The first two lines of the text.
-        character(len=:), allocatable, intent(inout) :: text
+    subroutine take_mistake(text, first, options, source, mistake, state)
+        !! The two lines of the text from `first` on, which moves behind them.
+        character(len=*), intent(in) :: text
+        integer, intent(inout) :: first
         type(input_options_t), intent(in) :: options
+        type(open_source_t), intent(inout) :: source
         type(mistake_t), intent(out) :: mistake
         integer, intent(out) :: state
-        integer :: behind
+        integer :: behind, last
 
-        behind = index(text, newline)
+        behind = index(text(first:), newline) + first - 1
         state = 1
-        if (behind > 0) read (text(:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
+        if (behind >= first) read (text(first:behind - 1), *, iostat=state) mistake%kind, mistake%statement, mistake%place
         if (state /= 0) return
-        text = text(behind + 1:)
-        call read_message(text, options, mistake, state)
-        text = text(index(text//newline, newline) + 1:)
+        last = index(text(behind + 1:), newline) + behind
+        if (last == behind) last = len(text) + 1
+        call read_message(text(behind + 1:last - 1), options, source, mistake, state)
+        first = last + 1
     end subroutine take_mistake
 
-    subroutine read_message(text, options, mistake, state)
+    subroutine read_message(text, options, source, mistake, state)
         !! file:line:column: reason: text of the program
         character(len=*), intent(in) :: text
         type(input_options_t), intent(in) :: options
+        type(open_source_t), intent(inout) :: source
         type(mistake_t), intent(inout) :: mistake
         integer, intent(out) :: state
         character(len=:), allocatable :: line, place
@@ -408,25 +443,38 @@ contains
             if (index(to_lower(mistake%text), 'operator(') == 1) second = index(mistake%text, ')') + 1
             if (second > 1) mistake%message%reason = mistake%message%reason//': '//mistake%text(:second - 1)
         end if
-        call find_source(options, mistake)
+        call find_source(options, source, mistake)
     end subroutine read_message
 
-    subroutine find_source(options, mistake)
+    subroutine find_source(options, source, mistake)
         !! The column is that of the text that the front end has read. Macros and fixed form change it.
         type(input_options_t), intent(in) :: options
+        type(open_source_t), intent(inout) :: source
         type(mistake_t), intent(inout) :: mistake
         character(len=:), allocatable :: text
         type(status_t) :: status
-        integer :: first, i, length
+        integer :: first, length
+        logical :: is_open
 
         mistake%message%source = ''
-        call read_file(mistake%message%file, options, text, status)
-        if (.not. status%ok()) return
-        first = 1
-        do i = 2, mistake%message%line
-            first = first + index(text(first:), newline)
+        is_open = allocated(source%file)
+        if (is_open) is_open = source%file == mistake%message%file
+        if (.not. is_open) then
+            call read_file(mistake%message%file, options, source%text, status)
+            source%file = mistake%message%file
+            source%is_there = status%ok()
+        end if
+        if (.not. source%is_there) return
+        if (.not. is_open .or. mistake%message%line < source%line) then
+            source%line = 1
+            source%first = 1
+        end if
+        do while (source%line < mistake%message%line)
+            source%first = source%first + index(source%text(source%first:), newline)
+            source%line = source%line + 1
         end do
-        text = text(first:first + index(text(first:)//newline, newline) - 2)
+        first = source%first
+        text = source%text(first:first + index(source%text(first:)//newline, newline) - 2)
         mistake%message%source = text
         length = min(len(mistake%text), 8)
         first = mistake%message%column
