@@ -19,3 +19,6 @@ fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "14831540
 name = "fortcheck"
 source-dir = "app"
 main = "main.f90"
+
+[extra.fo]
+raise-pins = true
