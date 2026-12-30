@@ -13,7 +13,7 @@ implicit-external = true
 
 [dependencies]
 fortfront = { git = "https://github.com/lazy-fortran/fortfront", rev = "221ebdccdc044ab5324fd0456a11ba7e4aadec9d" }
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "60fbcff9dd58d473d17b5422cb450d5fae2f8922" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "69789a3e24a0400fb2647d8de2ffe789d3959c9c" }
 
 [[executable]]
 name = "fortcheck"
