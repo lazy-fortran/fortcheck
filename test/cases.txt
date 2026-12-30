@@ -95,7 +95,7 @@ contains
     x = 2
   end subroutine t
 end module m
-=> a.f90:8:3: this statement is not possible here
+=> a.f90:8:3: this does not fit to what is open here
 ... more
 --- fixed form, with the place in the file
 +++ a.f
@@ -1894,7 +1894,7 @@ complex function f(a)
   complex :: a, f
   f = a
 end function f
-=> twice.f90:1:18: its type is declared twice: f
+=> twice.f90:3:17: its type is declared twice: f
 ... more
 --- strict: places that a person has to judge
 ... strict
