@@ -23,7 +23,7 @@ the program passes on, such as `head => new`, is left out, and so are pointers i
 Loops are reported that can change places and go through memory in steps, such as `a(i, j)` with `j` inside, modules and programs without `implicit none`, and
 arguments without `intent` of procedures in modules.
 Programs in a folder `test` or `tests` are reported that end without an error whatever happens. Advice about generated files is left out.
-`fo lint` uses the same library and says the same.
+`fo lint` calls it for a project.
 
 Data races of OpenMP are reported: a shared variable that every thread of a parallel region or loop writes, directly or in a procedure that it calls, without
 `atomic`, `critical`, `single`, `reduction` or a lock. An element counts as shared if its index does not depend on the divided loop. A write under a condition on
