@@ -1895,7 +1895,6 @@ complex function f(a)
   f = a
 end function f
 => twice.f90:3:17: its type is declared twice: f
-... more
 --- strict: places that a person has to judge
 ... strict
 +++ open.f90
