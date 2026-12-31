@@ -696,10 +696,12 @@ end subroutine s
 subroutine first()
 end subroutine first
 +++ b.f90
-subroutine twice()
-end subroutine twice
-subroutine twice()
-end subroutine twice
+module b
+  implicit none
+end module b
+module b
+  implicit none
+end module b
 +++ c.f90
 subroutine other(i)
   use iso_fortran_env, only: int8
@@ -707,7 +709,7 @@ subroutine other(i)
   integer, intent(out) :: i
   i = j
 end subroutine other
-=> b.f90:3:12: declared twice: twice
+=> b.f90:4:8: declared twice: b
 => c.f90:2:30: imported and never used: int8
 => c.f90:5:7: not declared: j
 ... more
