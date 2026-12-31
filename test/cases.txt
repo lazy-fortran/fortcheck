@@ -996,6 +996,7 @@ program only_library
   allocate (a(3))
   call create(size(a))
 end program only_library
+=> m.f90:68:26: no implicit none: test_helpers_text
 => m.f90:136:9: ends without an error in all cases: only_prints
 => m.f90:140:9: ends without an error in all cases: bare_stop
 => m.f90:144:9: ends without an error in all cases: stop_zero
@@ -1712,7 +1713,7 @@ contains
     k = k*2000
     b = 100_int8
     b = b + 28_int8
-    b = 200
+    b = 100
     l = 3000000000_int64
     i = l
     do i = 1, 200
@@ -1750,11 +1751,20 @@ end module range_of_kinds
 => range.f90:11:11: outside the range of this kind of integer
 => range.f90:13:10: outside the range of this kind of integer
 => range.f90:15:11: outside the range of this kind of integer
-=> range.f90:16:9: outside the range of this kind of integer: 200
 => range.f90:18:9: outside the range of this kind of integer: l
 => range.f90:20:11: outside the range of this kind of integer in the last round of a loop: i
 => range.f90:23:22: outside the range of this kind of integer: k
 => range.f90:25:22: outside the range of this kind of integer
+--- a constant beyond the range of its kind is an error of the front end
++++ large.f90
+program large
+  use, intrinsic :: iso_fortran_env, only: int8
+  implicit none
+  integer(int8) :: b
+  b = 200
+  print *, b
+end program large
+=> large.f90:5:7: too large for this kind
 --- pointers to memory that is gone
 +++ gone.f90
 module memory
